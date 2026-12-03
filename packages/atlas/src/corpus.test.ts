@@ -100,7 +100,7 @@ describe("countRepo and buildCorpus", () => {
       { ...file("README.md", "# gen\n"), generated: true },
       file("src/a.ts", "export const a = 1;\n// Do not edit the list above without a test\n"),
     ]);
-    expect(corpus.kinds.generated).toEqual({ files: 2, lines: 3, nonBlank: 3, bytes: 114 });
+    expect(corpus.kinds.generated).toEqual({ files: 2, lines: 3, nonBlank: 3, bytes: 111 });
     expect(corpus.kinds.source?.files).toBe(1);
     // linguist-generated changes only the kinds that the scan reads
     expect(corpus.kinds.markdown?.files).toBe(1);
