@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { factsOf, syntaxOf, FACTS_VERSION, type FileFacts } from "./facts.ts";
-import { headOf, isChosen, maxBytesOf, TEST, type FileChoice } from "./scan.ts";
+import { hasGeneratedHeader, headerOf, headOf, isChosen, linguistGenerated, maxBytesOf, TEST, type FileChoice } from "./scan.ts";
 
 /** One file of the tree of a commit. */
 export interface TreeEntry {
@@ -48,6 +48,11 @@ export interface ScanCounts {
   readonly bytesParsed: number;
   /** The sources over the size limit of the choice. The scan does not read them. */
   readonly tooLarge: number;
+  /**
+   * The files of the choice `sources` that a generator writes: a mark in the first comment (`hasGeneratedHeader`), or
+   * `linguist-generated` in `.gitattributes`. They get no file record, so their code is not a copy of a source.
+   */
+  readonly generated: number;
 }
 
 /**
@@ -83,10 +88,18 @@ export function factsOfRepo(repo: string, root: string, cache: FactsCache, tree:
   let errors = 0;
   let bytesParsed = 0;
   let tooLarge = 0;
-  for (const entry of tree) {
-    if (!isChosen(choice, entry.path)) continue;
+  let generated = 0;
+  const chosen = tree.filter((entry) => isChosen(choice, entry.path));
+  // The published code runs as npm installs it, also when a generator wrote it. Only a source of the repository can be a copy
+  const sources = choice === "sources";
+  const marked = sources ? linguistGenerated(root, tree.map((entry) => entry.path), chosen.map((entry) => entry.path)) : new Set<string>();
+  for (const entry of chosen) {
     if (entry.bytes > maxBytes) {
       tooLarge++;
+      continue;
+    }
+    if (sources && (marked.has(entry.path) || hasGeneratedHeader(headerOrEmpty(join(root, entry.path))))) {
+      generated++;
       continue;
     }
     files.push({ repo, path: entry.path, blob: entry.blob, bytes: entry.bytes, test: TEST.test(entry.path) });
@@ -106,7 +119,16 @@ export function factsOfRepo(repo: string, root: string, cache: FactsCache, tree:
     parsed++;
     bytesParsed += entry.bytes;
   }
-  return { files, counts: { files: files.length, parsed, reused, errors, bytesParsed, tooLarge } };
+  return { files, counts: { files: files.length, parsed, reused, errors, bytesParsed, tooLarge, generated } };
+}
+
+/** This function gives the header of a file, or an empty text when the worktree has no file there. The parse then records the error. */
+function headerOrEmpty(path: string): string {
+  try {
+    return headerOf(path);
+  } catch {
+    return "";
+  }
 }
 
 /** One line of the JSON Lines output of the `facts` command. */

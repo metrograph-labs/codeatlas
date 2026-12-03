@@ -71,6 +71,25 @@ describe("factsOfRepo", () => {
     const huge = tree.map((entry) => (entry.path === "dist/out.js" ? { ...entry, bytes: PUBLISHED_MAX_BYTES + 1 } : entry));
     expect(factsOfRepo("a", a, new Map(), huge, "published").counts).toMatchObject({ files: 2, tooLarge: 1 });
   });
+
+  // The probe of canon C43: the bundle of an action held a copy of its home, so the clone report counted it
+  it("gives no file record for a source that a generator writes, and counts it", () => {
+    const repo = repoWith({
+      "src/clamp.ts": HELPER,
+      ".github/actions/bundles/select.mjs": `// The bundle of src/select-main.ts of @x/conventions. Do not edit: pnpm build:actions writes it.\n${HELPER}`,
+      "gen/clamp.ts": HELPER,
+      "src/gen-kept.ts": HELPER,
+      ".gitattributes": "* text=auto eol=lf\ngen/** linguist-generated\nsrc/gen-kept.ts -linguist-generated\n",
+      "src/notes.ts": `${HELPER}// Do not edit the list above without a test\n`,
+    });
+    const sources = factsOfRepo("r", repo, new Map());
+    expect(sources.files.map((file) => file.path)).toEqual(["src/clamp.ts", "src/gen-kept.ts", "src/notes.ts"]);
+    expect(sources.counts).toMatchObject({ files: 3, generated: 2 });
+    // The published code runs as npm installs it, so the choice published keeps each file
+    const published = factsOfRepo("r", repo, new Map(), treeOf(repo), "published");
+    expect(published.files).toHaveLength(5);
+    expect(published.counts).toMatchObject({ generated: 0 });
+  });
 });
 
 describe("factsSummary", () => {

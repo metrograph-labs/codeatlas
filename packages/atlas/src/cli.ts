@@ -324,7 +324,8 @@ function facts(argv: readonly string[]): number {
   );
   if (args.markdown !== undefined) writeFileSync(args.markdown, factsMarkdown(summary));
   const tooLarge = scans.reduce((total, scan) => total + scan.counts.tooLarge, 0);
-  console.error(`facts: ${summary.repos} repositories, ${summary.files} files (${choice}), ${tooLarge} over the size limit, ${summary.parsed} parsed, ${summary.reused} from the cache (${known.size} known), ${summary.errors} errors, ${Math.round(ms)} ms`);
+  const generated = scans.reduce((total, scan) => total + scan.counts.generated, 0);
+  console.error(`facts: ${summary.repos} repositories, ${summary.files} files (${choice}), ${tooLarge} over the size limit, ${generated} generated, ${summary.parsed} parsed, ${summary.reused} from the cache (${known.size} known), ${summary.errors} errors, ${Math.round(ms)} ms`);
   return report(gateVerdict(summary, unread));
 }
 

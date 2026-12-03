@@ -39,6 +39,14 @@ node packages/site/src/build.ts --atlas atlas.json --out site
 
 The scan reads the files that git keeps, so build output and `node_modules` stay out.
 
+The scan also skips generated code. A source is generated code when one of these is true:
+
+- Its path matches `GENERATED`, for example a file in a folder `generated/`.
+- Its first comment has a mark: `@generated`, "do not edit", "auto-generated" or "this file was generated".
+- `.gitattributes` gives it the attribute `linguist-generated`.
+
+One generator writes all the copies, so they are one source and not duplication. The corpus gives such a file the kind `generated`. The line of each repository of `facts` gives `generated`, the count of these files.
+
 The option `--files published` of `facts` reads the code of a package as npm installs it. This code includes the build output, the bundles, the minified files and the generated files, up to 10 MB for each file. The users of a package run this code, so its facts are the facts of the package. Give the folder of the unpacked package as a git repository with one commit. The line of each repository gives `tooLarge`, the count of files over the size limit.
 
 The atlas reads each owner of `packages/atlas/src/owners.ts`: `mark1russell7` and `metrograph-labs`. The flag `--owners` gives each owner of that list. The option `--owner` takes one login, or a list of logins with commas. A repository name that two owners have stops the command, because the catalog keys each repository by its name. The owner of each repository comes from the remote `origin` of its clone, and each link of the site goes to that owner.
