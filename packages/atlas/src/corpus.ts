@@ -4,7 +4,7 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { GENERATED, MAX_BYTES, SKIP, SOURCE, TEST, gitFiles, headOf } from "./scan.ts";
+import { GENERATED, MAX_BYTES, SKIP, SOURCE, TEST, gitFiles, hasGeneratedHeader, headOf, linguistGenerated } from "./scan.ts";
 
 /**
  * The kind of a file. The atlas scans the kinds `source` and `test`. The other kinds tell where the rest of
@@ -151,21 +151,34 @@ export interface CorpusFile {
   readonly file: string;
   readonly bytes: number;
   readonly read: () => Buffer;
+  /** True when `.gitattributes` marks the file `linguist-generated`. */
+  readonly generated?: boolean;
 }
 
-/** This function counts the files of one repository. A text file of 8 MB or more counts its bytes, but no lines. */
+/** A kind that the scan reads. A generator can write a file of such a kind. */
+const SCANNED: ReadonlySet<FileKind> = new Set(["source", "test"]);
+
+/**
+ * This function counts the files of one repository. A text file of 8 MB or more counts its bytes, but no lines.
+ * A source or a test with a mark of generated code (`hasGeneratedHeader`, `linguist-generated`) is of the kind `generated`, as the scan skips it.
+ */
 export function countRepo(repo: string, commit: string | null, files: Iterable<CorpusFile>): RepoCorpus {
   const kinds: Partial<Record<FileKind, KindCount>> = {};
   let count = 0;
   let total = 0;
   for (const entry of files) {
-    const kind = kindOf(entry.file, entry.bytes);
+    let kind = kindOf(entry.file, entry.bytes);
+    if (entry.generated === true && SCANNED.has(kind)) kind = "generated";
     let lines = 0;
     let nonBlank = 0;
     if (kind !== "binary" && entry.bytes < 8_000_000) {
       const buffer = entry.read();
       // A NUL byte in the first 8 KB marks a binary file with an extension that the list does not know
-      if (!buffer.subarray(0, 8192).includes(0)) ({ lines, nonBlank } = lineCounts(buffer.toString("utf8")));
+      if (!buffer.subarray(0, 8192).includes(0)) {
+        const text = buffer.toString("utf8");
+        ({ lines, nonBlank } = lineCounts(text));
+        if (SCANNED.has(kind) && hasGeneratedHeader(text)) kind = "generated";
+      }
     }
     kinds[kind] = add(kinds[kind] ?? EMPTY, { files: 1, lines, nonBlank, bytes: entry.bytes });
     count++;
@@ -177,6 +190,7 @@ export function countRepo(repo: string, commit: string | null, files: Iterable<C
 /** This function counts each file that git keeps in `root`. */
 export function corpusOfRepo(repo: string, root: string, files: readonly string[] = gitFiles(root)): RepoCorpus {
   const entries: CorpusFile[] = [];
+  const marked = linguistGenerated(root, files, files.filter((file) => SOURCE.test(file)));
   for (const file of files) {
     const path = join(root, file);
     let bytes: number;
@@ -188,7 +202,7 @@ export function corpusOfRepo(repo: string, root: string, files: readonly string[
     } catch {
       continue;
     }
-    entries.push({ file, bytes, read: () => readFileSync(path) });
+    entries.push({ file, bytes, read: () => readFileSync(path), generated: marked.has(file) });
   }
   return countRepo(repo, headOf(root), entries);
 }

@@ -91,4 +91,18 @@ describe("countRepo and buildCorpus", () => {
     expect(text).toContain("| one | 5 | 3 | 1 | 1 | 0.0 |");
     expect(text).toContain("| two | 1 | 3 | 0 | 0 | 0.0 |");
   });
+
+  // The probe of canon C43: a bundle of the template with a header "Do not edit" was a source
+  it("gives the kind generated to a source with a generated header or with linguist-generated", () => {
+    const corpus = countRepo("gen", null, [
+      file(".github/actions/bundles/select.mjs", "// The bundle of src/select-main.ts. Do not edit: pnpm build:actions writes it.\nexport {};\n"),
+      { ...file("gen/a.ts", "export const a = 1;\n"), generated: true },
+      { ...file("README.md", "# gen\n"), generated: true },
+      file("src/a.ts", "export const a = 1;\n// Do not edit the list above without a test\n"),
+    ]);
+    expect(corpus.kinds.generated).toEqual({ files: 2, lines: 3, nonBlank: 3, bytes: 111 });
+    expect(corpus.kinds.source?.files).toBe(1);
+    // linguist-generated changes only the kinds that the scan reads
+    expect(corpus.kinds.markdown?.files).toBe(1);
+  });
 });

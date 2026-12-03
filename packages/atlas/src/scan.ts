@@ -3,7 +3,7 @@
  * sources import. The scan reads the files that git keeps, so build output and node_modules stay out.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseSync } from "@swc/core";
 import { ownerOfCheckout } from "./clone.ts";
@@ -71,6 +71,86 @@ export const MAX_BYTES: number = 400_000;
 /** This function tells if the scan reads a file of the repository. */
 export function isSource(file: string): boolean {
   return SOURCE.test(file) && !DECLARATION.test(file) && !SKIP.test(file) && !GENERATED.test(file) && !/\.min\.[cm]?js$/.test(file);
+}
+
+/**
+ * A mark of generated code in the first comment of a file: `@generated`, "do not edit", "auto-generated" or "this file
+ * was generated". A bundle of the template starts with "Do not edit: pnpm build:actions writes it" (canon, 2026-12-03).
+ */
+export const GENERATED_HEADER: RegExp =
+  /@generated\b|\bdo not edit\b|\bauto-?generated\b|\bautomatically generated\b|\b(?:this|the) (?:file|code|bundle|module) (?:is|was) (?:auto-?|automatically )?generated\b/i;
+
+/** The first bytes of a file that the check of the header reads. */
+export const HEADER_BYTES: number = 2048;
+
+/** The most lines at the start of a file that the check of the header reads. */
+const HEADER_LINES = 10;
+
+/** The start of a comment line: JavaScript, a shell or HTML. */
+const COMMENT_START = /^(?:\/\/|\/\*|\*|#|<!--)/;
+
+/**
+ * This function tells if the first comment of a text marks generated code. It reads the comment lines and the blank
+ * lines at the start, up to `HEADER_LINES` lines, after a shebang line. A mark after the first line of code is not a header.
+ */
+export function hasGeneratedHeader(text: string): boolean {
+  const lines = text.slice(0, HEADER_BYTES).split(/\r?\n/, HEADER_LINES);
+  let inBlock = false;
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (line === "" || (index === 0 && line.startsWith("#!"))) continue;
+    if (!inBlock && !COMMENT_START.test(line)) return false;
+    if (GENERATED_HEADER.test(line)) return true;
+    if (!inBlock && line.startsWith("/*")) {
+      const end = line.indexOf("*/", 2);
+      // Code after the end of the comment is the first line of code
+      if (end >= 0 && line.slice(end + 2).trim() !== "") return false;
+      inBlock = end < 0;
+    } else if (inBlock && line.includes("*/")) inBlock = false;
+  }
+  return false;
+}
+
+/** This function gives the first `HEADER_BYTES` bytes of a file as text, for `hasGeneratedHeader`. */
+export function headerOf(path: string): string {
+  const buffer = Buffer.alloc(HEADER_BYTES);
+  const fd = openSync(path, "r");
+  try {
+    return buffer.subarray(0, readSync(fd, buffer, 0, HEADER_BYTES, 0)).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** A `.gitattributes` file in any folder. */
+const ATTRIBUTES = /(?:^|\/)\.gitattributes$/;
+
+/**
+ * This function gives the paths of `candidates` that `.gitattributes` marks `linguist-generated`, from `git check-attr`.
+ * GitHub folds the diff of such a file and leaves it out of the language counts. `files` are all the files of the
+ * repository. The function starts git only when one of their `.gitattributes` files names the attribute.
+ */
+export function linguistGenerated(root: string, files: readonly string[], candidates: readonly string[] = files): Set<string> {
+  const marked = new Set<string>();
+  const named = files.some((file) => ATTRIBUTES.test(file) && textOrEmpty(join(root, file)).includes("linguist-generated"));
+  if (!named || candidates.length === 0) return marked;
+  const out = execFileSync("git", ["-C", root, "check-attr", "-z", "--stdin", "linguist-generated"], { input: candidates.join("\0"), encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  // Each answer is <path> NUL <attribute> NUL <value> NUL
+  const fields = out.split("\0");
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const value = fields[i + 2];
+    if (value === "set" || value === "true") marked.add(fields[i] ?? "");
+  }
+  return marked;
+}
+
+/** This function gives the text of a file, or an empty text when git keeps no file there (a deleted file of the worktree). */
+function textOrEmpty(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -287,8 +367,10 @@ export function scanRepo(repo: string, root: string, files: readonly string[] = 
   const imports: Record<string, number> = {};
   const errors: { file: string; error: string }[] = [];
   let count = 0;
-  for (const file of files) {
-    if (!isSource(file)) continue;
+  const sources = files.filter(isSource);
+  const marked = linguistGenerated(root, files, sources);
+  for (const file of sources) {
+    if (marked.has(file)) continue;
     const path = join(root, file);
     let size: number;
     try {
@@ -298,7 +380,10 @@ export function scanRepo(repo: string, root: string, files: readonly string[] = 
     }
     if (size > MAX_BYTES) continue;
     try {
-      const scan = scanSource(file, readFileSync(path, "utf8"));
+      const text = readFileSync(path, "utf8");
+      // A generator writes the file, so its code is not a copy of a source
+      if (hasGeneratedHeader(text)) continue;
+      const scan = scanSource(file, text);
       count++;
       units.push(...scan.units);
       exports.push(...scan.exports);
