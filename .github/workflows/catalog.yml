@@ -37,7 +37,7 @@ jobs:
       match: ${{ steps.changes.outputs.match }}
     steps:
       - id: changes
-        uses: mark1russell7/template/.github/actions/changes@69f73f3df0dad709f80e80d656f461a3fcc2d6f0 # main
+        uses: mark1russell7/template/.github/actions/changes@03d19379d7203b6241cf6ca1d168fe0f4564dfbe # main
         with:
           paths: |
             packages/atlas/**
@@ -178,6 +178,6 @@ jobs:
     timeout-minutes: 2
     permissions: {}
     steps:
-      - uses: mark1russell7/template/.github/actions/gate-summary@69f73f3df0dad709f80e80d656f461a3fcc2d6f0 # main
+      - uses: mark1russell7/template/.github/actions/gate-summary@03d19379d7203b6241cf6ca1d168fe0f4564dfbe # main
         with:
           needs: ${{ toJSON(needs) }}
