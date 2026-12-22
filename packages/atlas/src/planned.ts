@@ -246,7 +246,8 @@ export async function plannedDuplication(q: CatalogQuery, options: PlannedOption
   );
 }
 
-const cell = (text: string): string => {
+/** This function gives a text as one cell of a Markdown table: on one line, with its pipes escaped, and 160 characters at most. */
+export const cell = (text: string): string => {
   const flat = text.replace(/[\\|]/g, (c) => `\\${c}`).replace(/\s+/g, " ");
   return flat.length > 160 ? `${flat.slice(0, 159)}…` : flat;
 };

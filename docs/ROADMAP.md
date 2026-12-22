@@ -9,7 +9,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
 | CA15 | in progress: the formula skeletons are in Layer 1. The first 30 leads have two precisions: real copies 24 of 30 (lower bound 0.63, gate 0.5), the right home 7 of 24 (0.15, gate 0.25). They decide on 11-16 | P2 | Layer 2 fan-out over all public repositories, after the formula skeletons |
-| CA20 | in progress: 14 dimensions are built. 10 of them passed the precision check against ESLint, SonarJS, git and the TypeScript compiler, with the size in tokens and the fan-out. The catalog page shows the gap of each other dimension, target 11-16 | P1 | A catalog of dimensions as data: the definition, the extractor, the unit and the measured precision of each. The first 10 come from the parser |
+| CA20 | in progress: 17 dimensions are built. 12 of them passed a precision check. The tools of the check are ESLint, SonarJS, git, the TypeScript compiler, the GitHub API and a labeled sample. The catalog page shows the gap of each other dimension, target 11-16 | P1 | A catalog of dimensions as data: the definition, the extractor, the unit and the measured precision of each. The first 10 come from the parser |
 | CA21 | in progress: the workflow `Fresh index` scans each repository with a new head every 3 hours. The gate fails at a wait of 6 hours, target 11-20 | P1 | The index on each push: a push to `main` scans the changed files again, so new code is in the catalog on the same day |
 | CA18 | in progress: the command `ratchet`, the tool `atlas.ratchet` and the action `ratchet` are built, and each pull request of this repository runs them. On the last 40 merges of each of 6 repositories, 22 of 240 fail. The other repositories use the action next | P1 | The ratchet: a new function over the limit fails CI, and the total of a repository cannot rise |
 | CA19 | in progress: on 2026-12-22, 53 of the 66 repositories with code have a function report on `main`. 5 others have one too, but the list of the newest artifacts did not show it. The command `coverage` now asks by name. Of the 8 others, 4 have no artifact, 2 do not use the shared CI, 1 has an old pin, and 1 has its own format | P2 | Coverage everywhere: a function report (`coverage-final.json`) on `main` for each repository with `@vitest/coverage-v8` |
@@ -21,6 +21,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 | CA22 | in progress: the command `issues` plans the steps, and it writes on GitHub only with `--apply`. The tool `atlas.findings` gives the findings. The first kind is the complex function. The first issue in a repository is next | P1 | Findings as issues: one issue for each finding, with a stable key, an update, a close and an owner verdict |
 | CA25 | next | P1 | The fan-in passes its precision check: the TypeScript compiler finds the declaration of each call, so a count is not by name |
 | CA26 | next: after CA19 | P2 | The coverage passes a precision check: the tests of a sample run again with coverage, and the hits agree with the report |
+| CA30 | next | P2 | The pin drift passes a precision check: git alone gives the oldest missing change of a sample of pins, and the days agree |
 | CA27 | next: after CA26 | P2 | The hotspot counts when its three parts count, and the ratchet uses it |
 
 ## Later
@@ -34,6 +35,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
+| CA29 | done 2026-12-22 | P1 | The tenet checks: the debt markers, the pin drift, the coverage and the age of the pull requests of each repository, as counts in one export of CI |
 | CA6 | done 2026-12-22 | P3 | Near copies: functions with one shape after small edits (type-3 clones). The catalog keeps the statements of each function, and two tools give the near copies |
 | CA28 | done 2026-11-09 | P1 | The template passes its own rule `coverage-provider`: each package with Vitest tests has `@vitest/coverage-v8` at the range of Vitest |
 | CA24 | done 2026-11-09 | P1 | The fan-out passes its precision check: 194 of 200 agree with `typescript-eslint` |

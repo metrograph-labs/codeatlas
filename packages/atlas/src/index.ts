@@ -50,7 +50,13 @@ export type { BlobFacts, FactsCache, FactsLine, FileRecord, ScanCounts, TreeEntr
 export { factsMarkdown, factsSummary, gateVerdict, CLASS_MIN_NODES } from "./summary.ts";
 export type { FactsSummary, GateVerdict, Unread } from "./summary.ts";
 export { Catalog, CATALOG_SCHEMA, readOnlyCatalog } from "./store.ts";
-export type { Label } from "./store.ts";
+export type { Label, ReadSubject } from "./store.ts";
+export { DEBT_KINDS, debtOf } from "./debt.ts";
+export type { Debt, DebtKind } from "./debt.ts";
+export { PULL_PAGE, ghGraphql, pullsOfOwner, pullsOfOwners } from "./pulls.ts";
+export type { GraphqlCall, OpenPull, PullsByRepo, PullsRead } from "./pulls.ts";
+export { PULL_AGE_LIMIT, TENET_CHECKS, TENETS_VERSION, debtMarkers, pullAges, tenetExport, tenetsMarkdown } from "./tenets.ts";
+export type { DebtMarker, PullAge, TenetCheck, TenetCheckId, TenetCheckRule, TenetExport, TenetRow, TenetTotal, TenetUnread } from "./tenets.ts";
 export { CATALOG_COLUMNS, CATALOG_VIEWS, queryOf } from "./query.ts";
 export type { CatalogColumns, CatalogQuery, CatalogTables, ColumnType, ValueOf } from "./query.ts";
 export { CLONE_LEVELS, cloneClasses, complexFunctions, copiesOf, duplication, importersOf, markerCounts, membersOf } from "./queries.ts";
@@ -80,7 +86,7 @@ export type { RoadmapItemFact, RoadmapRecord, StatusClass } from "./roadmaps.ts"
 export { PLAN_STOP_WORDS, PLANNED_VERSION, planWords, plannedDuplication, plannedMarkdown, plannedPairs } from "./planned.ts";
 export type { PlanItem, PlannedOptions, PlannedPair } from "./planned.ts";
 export { DIMENSION_PRECISION_GATE, DIMENSIONS, DIMENSIONS_VERSION, codeIndex, dimensionCatalog, dimensionCounts, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
-export type { CodeIndex, Dimension, DimensionCatalog, DimensionGap, DimensionPrecision, DimensionRow, DimensionScope, DimensionSummary, Extractor, FunctionIndexRow, ModuleIndexRow } from "./dimensions.ts";
+export type { CodeIndex, Dimension, DimensionCatalog, DimensionGap, DimensionPrecision, DimensionRow, DimensionScope, DimensionSummary, Extractor, FunctionIndexRow, ModuleIndexRow, PullIndexRow, RepoIndexRow } from "./dimensions.ts";
 export {
   CLAIM_MIN_JUDGED,
   FORMULA_MIN_LEAD,

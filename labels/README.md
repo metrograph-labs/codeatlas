@@ -16,6 +16,8 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | `finds-1.jsonl` | The fixed recall benchmark: the 16 real copies that the owners moved, 8 from `owners-1.jsonl` and 8 from `missed-1.jsonl`. |
 | `formula-leads-1.md` | The first 30 formula leads (CA15), grouped by their home, for the owners to read. |
 | `formulas-1.jsonl` | The owner verdicts of the formula leads (CA15): the hash of the class, the verdict, the reason and the day. |
+| `debt-markers-1.jsonl` | The verdict on each of the 70 hits of the debt marker rule in 9 npm packages. The rows have no text of the comments. |
+| `pull-age-1.jsonl` | The check of 40 pull requests older than 7 days against the REST API of GitHub. |
 | `pilot-1.jsonl` | The labels of the first pilot of Layer 2 (CA13): 172 functions of `otel-ts`, `page-lifecycle-tracker` and `ste-lint`, from one blind model. |
 
 The command `codeatlas sample` wrote `sample.json` from the catalog of the CI run 42455568174, at the commit `1b710df` of this repository. The function of an item is at its `repo`, `commit`, `path` and lines `line` to `endLine`.
@@ -225,3 +227,25 @@ The command `codeatlas formulas` gives the classes of formula skeletons. The fir
 - The first round has 7 right, 17 partial and 6 wrong verdicts. The copy precision is 24 of 30: 0.800 [0.627, 0.905]. The home precision is 7 of 24: 0.292 [0.149, 0.492]. Thus the copies are real, and the choice of the home is the weak part.
 - Each run gives the recall of `finds-1.jsonl` at the floors 2 and 3. Thus a change of the scan shows as a gain or a loss.
 - The scan costs no model tokens. The report gives the tokens for each right move.
+
+## The precision of the tenet checks
+
+### The debt markers
+
+The dimension `debt_marker` counts a TODO, FIXME, HACK or XXX that names no issue and no date.
+
+- The repositories of the atlas have fewer than 10 such markers. Thus the check reads the code of npm packages.
+- The rule was made on the comments of other packages. The 64 packages of this check were not in that set.
+- The rule has 70 hits in 9 of the 64 packages. One model read each hit with the lines around it. It is not a person.
+- 69 of the 70 are right: 0.986 [0.923, 0.997].
+- The wrong hit names its issue on a later line of the comment. The rule reads only the line of the marker.
+- 48 of the 70 hits are from one package, so the hits are not independent. The interval does not include this effect.
+- The check measures the precision. It does not measure the debts that the rule misses.
+
+### The age of the pull requests
+
+The dimension `pr_age` comes from the GraphQL API of GitHub.
+
+- The seeded sample has 40 of the 345 pull requests that were open for more than 7 days. They are in 29 repositories.
+- For each one, the REST API gave the creation time and the state. 40 of 40 agree: 1.000 [0.912, 1.000].
+- The two APIs read one database. Thus the check finds an error of the reader, not an error of GitHub.

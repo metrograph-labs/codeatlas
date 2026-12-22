@@ -289,6 +289,21 @@ The report also gives the cause of each repository with no function report. The 
 | `old-ci` | The pinned `reusable-ci.yml` is not the file on `main` of the template. The template sync moves the pin. |
 | `no-artifact` | The CI of `main` gave no artifact. The run failed, did not end, or its artifact expired. |
 
+### `pull_run` and `open_pull`
+
+The command `codeatlas pulls` reads the open pull requests of each repository from the GraphQL API of GitHub (`pulls.ts`).
+
+- The table `pull_run` has the time of the read of each snapshot. The table `open_pull` has the number, the creation time and the draft mark of each open pull request.
+- A snapshot with a `pull_run` row and no `open_pull` row has no open pull request.
+- A reply with an error, or with fewer pull requests than its total count, is a failed read.
+
+### `read_miss`
+
+The table `read_miss` has each failed read of a snapshot: the subject and the cause. The subject is `coverage_run` or `open_pull`.
+
+- A later read that succeeds removes the row.
+- A check gives such a repository as "not read". It is not a pass and not a fail.
+
 ### `churn_run` and `churn`
 
 The scan reads the churn of each file from the git history of the clone (`churn.ts`).
@@ -491,15 +506,17 @@ A measure is a function of the relations. Each one has a definition and one or m
 
 ### Dimensions
 
-A dimension is an attribute of each function or each file, as data in `DIMENSIONS` (`dimensions.ts`). Each dimension has an id, a definition, an extractor, a unit and a measured precision.
+A dimension is an attribute of a function, a file, a repository or a pull request, as data in `DIMENSIONS` (`dimensions.ts`). Each dimension has an id, a definition, an extractor, a unit and a measured precision.
 
 - The extractor is `parser`, `git`, `ci`, `derived` or `model`. Only `model` costs tokens.
 - A dimension counts only when the Wilson lower bound of its precision check is 0.9 or more. The check compares the values with an independent source, as the TypeScript compiler.
-- The query `codeIndex` gives the value of each dimension for each function and each file outside the tests of the current snapshots.
+- The query `codeIndex` gives the value of each dimension for each function and each file outside the tests of the current snapshots. It also gives the values of each repository and each open pull request.
 - `dimensions/1` has length, parameters, size, cyclomatic complexity, nesting depth, fan-out, fan-in, type escapes and module coupling.
 - `dimensions/2` adds the cognitive complexity, the churn, the coverage and the hotspot.
 - The hotspot is the cognitive complexity times the churn times one minus the coverage. A function with no coverage value counts as not covered.
 - `dimensions/3` adds the size in tokens (`tokens`). The count of syntax nodes (`nodes`) stays as a second measure, with no check.
+- `dimensions/4` adds the debt markers (`debt_marker`), the pin drift (`pin_drift`) and the pull request age (`pr_age`). It also adds the field `tenets`.
+- The field `tenets` has the numbers of the quality tenets that the dimension measures.
 - A dimension that does not count has a gap: the cause of the misses, the next step and its item of `docs/ROADMAP.md`. The site shows each gap from `data/dimensions.json`.
 - A column that a later facts version adds goes into `ADDED_COLUMNS` (`store.ts`). An older database of the same schema gets the column when it opens.
 - The fan-in is by name. Two functions with one name share their calls, so its check is necessary before it counts.
@@ -514,7 +531,7 @@ The size of a function is the count of its tokens. The tokenizer of `@babel/pars
 - The check counts the leaves of the syntax tree of the TypeScript compiler on the same lines. The two tokenizers have no common code.
 - `typescript-eslint` gives the tokens of the scanner of the TypeScript compiler, so it is not an independent check.
 
-The package `@codeatlas/precision` checks the dimensions. It draws a seeded sample of 200 functions and 200 files from the index (`checkIndex`).
+The package `@codeatlas/precision` checks the dimensions of functions and files. `labels/README.md` gives the checks of `debt_marker` and `pr_age`. It draws a seeded sample of 200 functions and 200 files from the index (`checkIndex`).
 
 | Dimension | Independent tool |
 | --- | --- |
@@ -536,6 +553,25 @@ The package `@codeatlas/precision` checks the dimensions. It draws a seeded samp
 - The sample of `fan_in` has only functions with a name that a call can write. A function with the name `<anonymous>` has no calls of its name.
 - The report gives the first 10 values that do not agree, for each dimension.
 - The measured precision goes into `DIMENSIONS` with the date and the seed of the check.
+
+### Tenet checks
+
+A tenet is a numbered rule of quality. A tenet check counts the units of a repository that pass a rule (`tenets.ts`).
+
+| Check | Tenet | Unit | A unit passes when |
+| --- | --- | --- | --- |
+| `debt-marker` | 3 | A TODO, FIXME, HACK or XXX comment outside the tests | Its line names an issue or a date. |
+| `pin-drift` | 5 | A repository that pins the shared template | Its pin age is at most 3 days. |
+| `ci-coverage` | 6 | A repository with code | The CI of `main` gives a function report of the coverage. |
+| `pr-age` | 8 | An open pull request, a draft too | It is at most 7 days old. |
+
+- The command `codeatlas tenets` writes the export. The version of its format is `tenets/1`.
+- Each check has the time of its facts, the total, a row for each repository and the failed reads.
+- A row has the `numerator` (the units that pass) and the `denominator` (the units that apply). A repository with no unit has no row.
+- The total has the Wilson interval of 95 % of the rate.
+- The field `skipped` of `debt-marker` counts the files that the parser did not read.
+- The field `unread` has each repository with a failed read, and the cause.
+- The rule of the debt markers reads only the line of the marker. An issue on a later line does not count.
 
 The algebra is the relational algebra over these relations: selection, projection, join, union, difference, grouping, and the transitive closure for `calls`, `imports` and `depends_on`. The typed query layer builds each query from the declared columns, so a query of a column that does not exist does not compile.
 

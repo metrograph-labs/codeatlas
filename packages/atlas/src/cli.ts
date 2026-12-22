@@ -17,6 +17,8 @@
  * - `codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]`
  * - `codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]`
  * - `codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]`
+ * - `codeatlas pulls --db <catalog.sqlite> (--owner <owners> | --owners)`
+ * - `codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]`
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
  * - `codeatlas issues --db <catalog.sqlite> --repo <owner>/<name> [--limit 1] [--apply]`
  * - `codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
@@ -47,6 +49,8 @@
  * The command coverage reads the coverage artifacts of the CI of each repository into the catalog, and writes the report.
  * The command api-kinds counts the public API of each home package by kind, with the share that a procedure reaches.
  * The command size counts the repositories of the owners and the bytes of their languages, from the GitHub API.
+ * The command pulls reads the open pull requests of each repository into the catalog. The command tenets writes the
+ * tenet checks: the units that pass and the units that apply, of each check and each repository.
  * The command drift writes the drift of each repository from the template, and the share of the current repositories.
  * The command ratchet compares the functions of a change with the merge base. Its exit code is 1 for a broken rule, and 2
  * when it has no read. With `--warn`, a broken rule gives a warning and the exit code 0.
@@ -100,6 +104,8 @@ import { conventionsBreaks, conventionsMarkdown } from "./conventions.ts";
 import { codeIndex, dimensionCatalog, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
 import { formulaReport, formulasMarkdown, type FormulaVerdict, type OwnerFind } from "./formulas.ts";
 import { plannedDuplication, plannedMarkdown } from "./planned.ts";
+import { pullsOfOwners } from "./pulls.ts";
+import { tenetExport, tenetsMarkdown } from "./tenets.ts";
 import { FACTS_VERSION } from "./facts.ts";
 import { FILE_CHOICES, headOf, isFileChoice, scanRepo, type RepoScan } from "./scan.ts";
 
@@ -164,6 +170,8 @@ const USAGE = `Usage:
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
   codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]
+  codeatlas pulls --db <catalog.sqlite> (--owner <owners> | --owners)
+  codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
   codeatlas issues --db <catalog.sqlite> --repo <owner>/<name> [--limit 1] [--apply]
   codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
@@ -216,6 +224,8 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["drift", drift],
   ["breaks", breaks],
   ["coverage", coverage],
+  ["pulls", pulls],
+  ["tenets", tenets],
   ["prune", prune],
   ["size", size],
   ["api-kinds", apiKindsCommand],
@@ -909,7 +919,9 @@ async function coverage(argv: readonly string[]): Promise<number> {
         const paths = new Set((pathsOf.all(s.id) as { path: string }[]).map((row) => row.path));
         const run = await coverageOfRepo(source, s.repo, s.commit, paths, join(dir, s.repo));
         if (run !== undefined) catalog.putCoverage(s.id, run);
+        catalog.putCoverageMiss(s.id, undefined);
       } catch (error) {
+        catalog.putCoverageMiss(s.id, String(error).split("\n")[0] ?? "");
         console.log(`::warning::The coverage of ${s.repo} did not read: ${String(error).split("\n")[0]}`);
       }
     }
@@ -1004,6 +1016,42 @@ async function issues(argv: readonly string[]): Promise<number> {
   }
 }
 
+/**
+ * This function reads the open pull requests of each owner into the catalog `--db`. A repository with a failed read gets
+ * its cause in place of the rows, and the log has a warning. The exit code is 1 only when no repository reads.
+ */
+function pulls(argv: readonly string[]): number {
+  const db = argv.includes("--db") ? argv[argv.indexOf("--db") + 1] : undefined;
+  const owners = ownersOrExit(argv);
+  if (typeof owners === "number") return owners;
+  if (db === undefined) {
+    console.error(USAGE);
+    return 2;
+  }
+  const at = new Date().toISOString();
+  const read = pullsOfOwners(owners);
+  for (const [owner, cause] of read.failed) console.log(`::warning::The pull requests of ${owner} did not read: ${cause}`);
+  const catalog = new Catalog(db);
+  try {
+    const snapshots = catalog.db.prepare("SELECT s.id AS id, s.repo AS repo, r.owner AS owner FROM current_snapshot s JOIN repo r ON r.name = s.repo ORDER BY s.repo").all() as { id: string; repo: string; owner: string | null }[];
+    let open = 0;
+    let repos = 0;
+    for (const s of snapshots) {
+      const list = read.pulls.get(s.repo) ?? read.failed.get(s.owner ?? "") ?? "No owner has this repository in its list of public repositories.";
+      catalog.putPulls(s.id, at, list);
+      if (typeof list === "string") console.log(`::warning::The pull requests of ${s.repo} did not read: ${list}`);
+      else {
+        repos++;
+        open += list.length;
+      }
+    }
+    console.error(`pulls: ${open} open pull requests in ${repos} of ${snapshots.length} repositories`);
+    return snapshots.length > 0 && repos === 0 ? 1 : 0;
+  } finally {
+    catalog.close();
+  }
+}
+
 /** This function writes the count and the bytes of the repositories of the owners. */
 async function size(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -1022,6 +1070,28 @@ async function size(argv: readonly string[]): Promise<number> {
   if (markdown !== undefined) writeFileSync(markdown, corpusSizeMarkdown(result));
   console.error(`size: ${result.publicActive.repos} public repositories in use, ${result.publicActive.bytes} bytes, ${result.privateActive === null ? "no read of private repositories" : `${result.privateActive.repos} private`}`);
   return 0;
+}
+
+/** This function writes the tenet checks of the catalog `--db` as JSON `--out` and as Markdown `--markdown`. */
+async function tenets(argv: readonly string[]): Promise<number> {
+  const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const db = option("--db");
+  if (db === undefined) {
+    console.error(USAGE);
+    return 2;
+  }
+  const catalog = readOnlyCatalog(db);
+  try {
+    const result = await tenetExport(queryOf(catalog));
+    const out = option("--out");
+    const markdown = option("--markdown");
+    if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
+    if (markdown !== undefined) writeFileSync(markdown, tenetsMarkdown(result));
+    console.error(`tenets: ${result.checks.map((check) => `${check.id} ${check.total.numerator}/${check.total.denominator}, ${check.unread.length} not read`).join("; ")}`);
+    return 0;
+  } finally {
+    catalog.close();
+  }
 }
 
 /**
