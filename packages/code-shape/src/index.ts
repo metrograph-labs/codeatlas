@@ -418,3 +418,25 @@ function declarators(tokens: readonly Token[], start: number, found: FunctionSha
   }
   return index;
 }
+
+/**
+ * This function gives the body of the tokens of a function: the tokens in the braces after the parameters, with no first
+ * `return`. An arrow function with an expression body has a block with one `return` in its tokens (`functionsOf`), so its
+ * body is the expression. It gives the tokens as they are when they have no parameters and braces.
+ */
+export function bodyTokens(tokens: readonly string[]): readonly string[] {
+  const open = tokens.indexOf("(");
+  if (open < 0) return tokens;
+  let depth = 0;
+  let close = -1;
+  for (let index = open; index < tokens.length; index++) {
+    if (tokens[index] === "(") depth++;
+    else if (tokens[index] === ")" && --depth === 0) {
+      close = index;
+      break;
+    }
+  }
+  if (close < 0 || tokens[close + 1] !== "{" || tokens[tokens.length - 1] !== "}") return tokens;
+  const body = tokens.slice(close + 2, -1);
+  return body[0] === "return" ? body.slice(1) : body;
+}

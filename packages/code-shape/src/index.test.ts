@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { containsShape, functionsOf, MIN_SHAPE_TOKENS, shapeHash, shapeTokens, TYPESCRIPT_READ } from "./index.ts";
+import { bodyTokens, containsShape, functionsOf, MIN_SHAPE_TOKENS, shapeHash, shapeTokens, TYPESCRIPT_READ } from "./index.ts";
 
 /** This function gives the shape hash of the one top-level function of a source. */
 function hashOf(source: string, typescript = false): string {
@@ -204,5 +204,28 @@ describe("TYPESCRIPT_READ", () => {
   it("is true from Node.js 22.13, the first version with stripTypeScriptTypes", () => {
     const [major, minor] = process.versions.node.split(".").map(Number) as [number, number];
     expect(TYPESCRIPT_READ).toBe(major > 22 || (major === 22 && minor >= 13));
+  });
+});
+
+describe("bodyTokens", () => {
+  /** This function gives the body of the one top-level function of a source, as one text. */
+  const bodyOf = (source: string): string => functionsOf(source).map(({ tokens }) => bodyTokens(tokens).join(" ")).join("\n");
+
+  it("gives the tokens in the braces after the parameters, with no first return", () => {
+    expect(bodyOf('function isRecord(value) { return typeof value === "object" && value !== null; }')).toBe("typeof $id === $str && $id !== null");
+    expect(bodyOf("function each(xs) { for (const x of xs) use(x); return xs; }")).toBe("for ( const $id of $id ) $id ( $id ) return $id");
+  });
+
+  it("gives the expression of an arrow function, also with parentheses in its parameters", () => {
+    expect(bodyOf("const twice = async ({ a = f(1) }) => a * 2;")).toBe("$id * $num");
+    expect(bodyOf("const twice = (a) => { return a * 2; };")).toBe("$id * $num");
+  });
+
+  it("gives an empty body for a function with no statement", () => {
+    expect(bodyTokens(["(", ")", "{", "}"])).toEqual([]);
+  });
+
+  it("gives the tokens as they are when they have no parameters and braces", () => {
+    for (const tokens of [["a", "b"], ["(", "$id"], ["(", ")", "$id"], ["(", ")", "{", "$id"], []]) expect(bodyTokens(tokens)).toEqual(tokens);
   });
 });

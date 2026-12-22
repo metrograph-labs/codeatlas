@@ -20,6 +20,7 @@ for (const { name, line, tokens } of functionsOf(source, { typescript: true })) 
 | `functionsOf(source, options)` | It gives each top-level function of a source: its name, its line and the tokens of its parameters and body. |
 | `shapeHash(tokens)` | It gives the SHA-256 hash, in hex, of the tokens joined by a space. |
 | `containsShape(haystack, needle)` | It tells if the needle is a contiguous run of the haystack. A needle under `MIN_SHAPE_TOKENS` gives false. |
+| `bodyTokens(tokens)` | It gives the tokens in the braces of a function, with no first `return`. Use it to find a body that is part of a bigger function. |
 | `MIN_SHAPE_TOKENS` | It is the token count under which a function has no shape for a match. Its value is 16. |
 
 ## The tokens
