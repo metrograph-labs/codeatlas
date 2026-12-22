@@ -13,6 +13,7 @@ import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlac
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
 import { findingsOfRepo, type Finding, type FindingPlace } from "./issues.ts";
+import { fanOutPlan } from "./fan-out.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
@@ -301,6 +302,26 @@ const FindingsInput = z.object({
   limit: z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most findings to give. The default is 20"),
 });
 
+const FanOutInput = z.object({
+  prompt: z.string().min(1).describe("The version of the prompt, for example purpose-home/1"),
+  model: z.string().min(1).describe("The id of the model"),
+  budget: z.number().int().min(0).describe("The approved tokens. The plan stays under it"),
+  judged: z
+    .array(z.object({ subject: z.string().min(1), prompt: z.string().optional(), model: z.string().optional() }))
+    .optional()
+    .describe("The judgments that are paid: the code hash, the prompt version and the model of each"),
+});
+
+const FanOutOutput = z.object({
+  subjects: z.number(),
+  paid: z.number(),
+  open: z.number(),
+  openTokens: z.number().describe("The estimated tokens for each function with no judgment"),
+  chosen: z.number().describe("The functions that the budget pays"),
+  tokens: z.number().describe("The estimated tokens for the chosen functions"),
+  next: z.array(z.object({ subject: z.string(), repo: z.string(), path: z.string(), name: z.string(), line: z.number(), endLine: z.number(), copies: z.number() })).describe("The first chosen functions"),
+});
+
 interface FindingsOutputValue {
   place: FindingPlace | null;
   findings: Finding[];
@@ -456,6 +477,18 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(ImportersOutput)
       .meta(meta("Give each import of a specifier in all repositories, test files included"))
       .handler(async (input) => ({ importers: (await importersOf(q, input.specifier)).slice(0, TOOL_ROW_LIMIT) }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "fanOut"])
+      .input(FanOutInput)
+      .output(FanOutOutput)
+      .meta(meta("Plan the next model judgments of functions under a budget of tokens. It starts no model, and it leaves out each judgment that is paid"))
+      .handler(async (input) => {
+        const { subjects, paid, open, openTokens, tokens, batches } = await fanOutPlan(q, input.judged ?? [], input);
+        const chosen = batches.flat();
+        const next = chosen.slice(0, TOOL_ROW_LIMIT).map(({ subject, repo, path, name, line, endLine, copies }) => ({ subject, repo, path, name, line, endLine, copies }));
+        return { subjects, paid, open, openTokens, chosen: chosen.length, tokens, next };
+      })
       .build(),
     createProcedure()
       .path(["atlas", "tenets"])

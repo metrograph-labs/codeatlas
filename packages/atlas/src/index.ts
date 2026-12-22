@@ -87,12 +87,17 @@ export { PLAN_STOP_WORDS, PLANNED_VERSION, planWords, plannedDuplication, planne
 export type { PlanItem, PlannedOptions, PlannedPair } from "./planned.ts";
 export { HOTSPOT_LIMIT, hotspotReading } from "./ratchet-hotspot.ts";
 export type { HotspotFacts, HotspotReading, HotspotRow } from "./ratchet-hotspot.ts";
+export { FAN_OUT_BATCH, FIRST_PROMPT_VERSION, JUDGMENT_COST, fanOutMarkdown, fanOutPlan, judgmentTokens, planFanOut } from "./fan-out.ts";
+export type { FanOutOptions, FanOutPlan, PaidJudgment } from "./fan-out.ts";
 export { FAN_IN_SITES_METRIC, fanInKey, fanInOf, repoFanIn } from "./fan-in.ts";
 export type { FanInFile, FanInPackage, FanInSymbol, RepoFanIn } from "./fan-in.ts";
 export { DIMENSION_PRECISION_GATE, DIMENSIONS, DIMENSIONS_VERSION, codeIndex, dimensionCatalog, dimensionCounts, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
 export type { CodeIndex, Dimension, DimensionCatalog, DimensionGap, DimensionPrecision, DimensionRow, DimensionScope, DimensionSummary, Extractor, FunctionIndexRow, ModuleIndexRow, PullIndexRow, RepoIndexRow } from "./dimensions.ts";
+export { KNOWN_FORMULAS, formulaHome } from "./formula-homes.ts";
+export type { FormulaHome, KnownFormula } from "./formula-homes.ts";
 export {
   CLAIM_MIN_JUDGED,
+  FIRST_FORMULAS_VERSION,
   FORMULA_MIN_LEAD,
   FORMULA_MIN_RECORD,
   FORMULA_COPY_GATE,
@@ -105,7 +110,6 @@ export {
   fileKey,
   formulaClasses,
   formulaHash,
-  formulaHome,
   formulaOf,
   formulaPrecision,
   formulaRecall,
@@ -120,7 +124,6 @@ export type {
   FormulaClass,
   FormulaClassOptions,
   FormulaFact,
-  FormulaHome,
   FormulaLabel,
   FormulaMember,
   FormulaPrecision,

@@ -209,7 +209,9 @@ The field `owner` of `members-1.jsonl` has the verdict of the owner of each of t
 
 The command `codeatlas formulas` gives the classes of formula skeletons. The first 30 classes go to their owners as leads to read.
 
-- Each lead names its home from `conventions map`.
+- In the first round, the words of the paths gave the home. Since `formulas/2`, a table of known formulas gives it (`formula-homes.ts`). A lead whose formula is not in the table names no home.
+- The table is right for the 19 copies of the first round that it knows, and it gives no home to the 6 wrong classes. These verdicts also made the table, so this is not its precision.
+- The verdicts of the second round give the home precision of the table. Each of them has the field `version`.
 - Each owner verdict goes into `formulas-1.jsonl`.
 - A lead makes three claims: the class is a real copy, the home is right, and each named member is a copy. Each claim has its precision.
 - From the second round, an owner gives one of 4 labels:

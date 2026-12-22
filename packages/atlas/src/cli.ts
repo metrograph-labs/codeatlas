@@ -98,6 +98,7 @@ import { buildCorpus, corpusMarkdown, corpusOfRepo } from "./corpus.ts";
 import { atlasMarkdown } from "./report.ts";
 import { mcpCommand, toolCommand } from "./tools-cli.ts";
 import { applyIssues, findingPrecision, findingsOfRepo, issuesOf, NEW_ISSUES_LIMIT, planIssues } from "./issues.ts";
+import { fanOutMarkdown, fanOutPlan, type PaidJudgment } from "./fan-out.ts";
 import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from "./ratchet.ts";
 import { scanRepoInto } from "./rescan.ts";
 import { conventionsBreaks, conventionsMarkdown } from "./conventions.ts";
@@ -167,6 +168,7 @@ const USAGE = `Usage:
   codeatlas planned --db <catalog.sqlite> [--out planned.json] [--markdown planned.md] [--min 0.25]
   codeatlas dimensions --db <catalog.sqlite> [--out dimensions.json] [--markdown dimensions.md] [--catalog site-dimensions.json]
   codeatlas formulas --db <catalog.sqlite> --finds <finds.jsonl> [--verdicts <verdicts.jsonl>] [--out formulas.json] [--markdown formulas.md] [--top 30]
+  codeatlas fan-out --db <catalog.sqlite> --prompt <version> --model <id> --budget <tokens> [--judged <a.jsonl,b.jsonl>] [--out plan.json] [--markdown plan.md]
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
   codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]
@@ -231,6 +233,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["api-kinds", apiKindsCommand],
   ["planned", planned],
   ["formulas", formulas],
+  ["fan-out", fanOut],
   ["dimensions", dimensions],
   ["fresh", fresh],
   ["ratchet", ratchetCommand],
@@ -864,6 +867,29 @@ async function formulas(argv: readonly string[]): Promise<number> {
     if (markdown !== undefined) writeFileSync(markdown, formulasMarkdown(report, top));
     const recall = report.recall.map((r) => `${r.recalled} of ${r.total} at ${r.floor}`).join(", ");
     console.error(`formulas: ${report.classes.length} classes, recall ${recall}, copy ${report.precision.copy.decision}, home ${report.precision.home.decision}`);
+    return 0;
+  } finally {
+    catalog.close();
+  }
+}
+
+/** This function plans the next judgments of Layer 2 under the budget `--budget`. It starts no model. */
+async function fanOut(argv: readonly string[]): Promise<number> {
+  const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const [db, prompt, model] = [option("--db"), option("--prompt"), option("--model")];
+  const budget = Number(option("--budget") ?? Number.NaN);
+  if (db === undefined || prompt === undefined || model === undefined || !Number.isInteger(budget) || budget < 0) {
+    console.error(USAGE);
+    return 2;
+  }
+  const catalog = readOnlyCatalog(db);
+  try {
+    const judged = (option("--judged") ?? "").split(",").filter((file) => file !== "");
+    const plan = await fanOutPlan(queryOf(catalog), judged.flatMap((file) => jsonLines<PaidJudgment>(file)), { prompt, model, budget });
+    const [out, markdown] = [option("--out"), option("--markdown")];
+    if (out !== undefined) writeFileSync(out, `${JSON.stringify(plan)}\n`);
+    if (markdown !== undefined) writeFileSync(markdown, fanOutMarkdown(plan));
+    console.error(`fan-out: ${plan.paid} of ${plan.subjects} functions paid, ${plan.batches.length} batches of about ${plan.tokens} tokens, ${plan.openTokens} tokens for all`);
     return 0;
   } finally {
     catalog.close();

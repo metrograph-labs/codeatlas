@@ -35,6 +35,7 @@ node packages/atlas/src/cli.ts tenets --db catalog.sqlite --out tenets.json --ma
 node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder> --db catalog.sqlite --markdown precision.md
 node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder with the installed and built clones> --coverage [--packages 12] --markdown coverage-precision.md
 node packages/atlas/src/cli.ts formulas --db catalog.sqlite --finds labels/finds-1.jsonl --verdicts labels/formulas-1.jsonl --markdown formulas.md
+node packages/atlas/src/cli.ts fan-out --db catalog.sqlite --prompt purpose-home/1 --model <id> --budget <tokens> --judged labels/pilot-1.jsonl,labels/subset-1.jsonl --markdown plan.md
 node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --markdown facts.md [--cache <facts.jsonl>] [--files sources|published]
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
@@ -113,6 +114,7 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.copies` | The copies of one function at one clone level. |
 | `atlas.near` | The near copies of one function: the functions that differ from it by some statements. |
 | `atlas.nearPairs` | The pairs of near copies in all repositories, the most common code first. |
+| `atlas.fanOut` | The next model judgments under a budget of tokens. It starts no model. |
 | `atlas.homes` | The functions outside their homes of the map of homes. |
 | `atlas.importers` | Each import of a specifier. |
 | `atlas.findings` | The functions of one repository that are over the limit, the most complex first. |

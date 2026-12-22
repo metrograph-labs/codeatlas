@@ -5,14 +5,13 @@
  * The scan costs no model tokens. The owners judge the leads, and their verdicts give the precision.
  */
 import { createHash } from "node:crypto";
-import { findHomes } from "@mark1russell7/conventions";
 import { wilson } from "@mark1russell7/rigor-statistics";
-import { wordsOf } from "./atlas.ts";
+import { formulaHome, type FormulaHome } from "./formula-homes.ts";
 import type { CatalogQuery } from "./query.ts";
 import { isNode, type AstNode } from "./shape.ts";
 
 /** The version of the class report. A new version changes the classes, the stop list or the recall rule. */
-export const FORMULAS_VERSION: string = "formulas/1";
+export const FORMULAS_VERSION: string = "formulas/2";
 
 /** The catalog keeps each expression with this many arithmetic operators or more. */
 export const FORMULA_MIN_RECORD: number = 2;
@@ -177,12 +176,6 @@ export interface FormulaRow extends FormulaMember {
   readonly arith: number;
 }
 
-/** The home of a class, from `findHomes` of `@mark1russell7/conventions`. */
-export interface FormulaHome {
-  readonly area: string;
-  readonly packages: readonly string[];
-}
-
 /** One skeleton in two repositories or more: a lead to read. */
 export interface FormulaClass {
   readonly hash: string;
@@ -192,7 +185,7 @@ export interface FormulaClass {
   readonly members: readonly FormulaMember[];
   /** The number of repositories times the arithmetic operators. A high score is a long formula in many places. */
   readonly score: number;
-  /** The first home of the words of the paths and the function names, or null. */
+  /** The home of the formula, from `formula-homes.ts`, or null for a formula that is not in the table. */
   readonly home: FormulaHome | null;
 }
 
@@ -235,17 +228,6 @@ export async function formulaRows(q: CatalogQuery, minArith: number = FORMULA_MI
   return [...best.values()];
 }
 
-/** This function gives the home of a class from the words of its paths and function names, or null. */
-export function formulaHome(members: readonly FormulaMember[]): FormulaHome | null {
-  const words = new Set<string>();
-  for (const member of members) {
-    for (const word of wordsOf(member.path.replace(/\.[^./]+$/, "").replace(/^(packages|src|lib)\//, ""))) words.add(word);
-    if (member.fn !== null) for (const word of wordsOf(member.fn)) words.add(word);
-  }
-  const home = findHomes([...words].join(" "))[0];
-  return home === undefined ? null : { area: home.area, packages: home.packages.length === 0 ? [home.repo] : [...home.packages] };
-}
-
 /**
  * This function groups the rows by skeleton. A class has members in `minRepos` repositories or more and `minArith`
  * operators or more. Its skeleton is not on the stop list. A class with the places of a longer class is a part of
@@ -276,7 +258,7 @@ export function formulaClasses(rows: readonly FormulaRow[], options: FormulaClas
     if (places.has(key)) continue;
     places.add(key);
     const members = [...group.members].sort((a, b) => byText(a.repo, b.repo) || byText(a.path, b.path) || a.line - b.line);
-    kept.push({ hash: group.hash, skeleton: group.skeleton, arith: group.arith, repos: group.repos, members, score: group.repos.length * group.arith, home: formulaHome(members) });
+    kept.push({ hash: group.hash, skeleton: group.skeleton, arith: group.arith, repos: group.repos, members, score: group.repos.length * group.arith, home: formulaHome(group.skeleton) });
   }
   return kept.sort((a, b) => b.score - a.score || b.members.length - a.members.length || byText(a.skeleton, b.skeleton));
 }
@@ -378,7 +360,12 @@ export interface FormulaVerdict {
   readonly at: string;
   /** The pull request that moved the copy, when the verdict is right. */
   readonly moved?: string;
+  /** The `FORMULAS_VERSION` of the lead. With no value, it is `FIRST_FORMULAS_VERSION`. */
+  readonly version?: string;
 }
+
+/** The version of the leads whose verdicts have no version: the words of the paths gave their homes. */
+export const FIRST_FORMULAS_VERSION: string = "formulas/1";
 
 /** The precision of one claim of the leads, and the decision of its gate. */
 export interface ClaimPrecision {
@@ -420,10 +407,14 @@ export function claimPrecision(right: number, judged: number, gate: number): Cla
   return { judged, right, low: Number(interval.low.toFixed(3)), high: Number(interval.high.toFixed(3)), gate, decision };
 }
 
-/** This function gives the precision of each claim of the leads, from the answers of `LABEL_CLAIMS`. */
-export function formulaPrecision(verdicts: readonly FormulaVerdict[], tokens: number = 0): FormulaPrecision {
+/**
+ * This function gives the precision of each claim of the leads, from the answers of `LABEL_CLAIMS`. With `homeVersion`,
+ * the home precision counts only the verdicts on leads of that version, because a new version gives other homes.
+ */
+export function formulaPrecision(verdicts: readonly FormulaVerdict[], tokens: number = 0, homeVersion?: string): FormulaPrecision {
+  const homes = homeVersion === undefined ? verdicts : verdicts.filter((v) => (v.version ?? FIRST_FORMULAS_VERSION) === homeVersion);
   const claim = (name: FormulaClaim, gate: number): ClaimPrecision => {
-    const answers = verdicts.map((v) => LABEL_CLAIMS[v.verdict][name]).filter((a) => a !== null);
+    const answers = (name === "home" ? homes : verdicts).map((v) => LABEL_CLAIMS[v.verdict][name]).filter((a) => a !== null);
     return claimPrecision(answers.filter((a) => a).length, answers.length, gate);
   };
   const right = verdicts.filter((v) => v.verdict === "right").length;
@@ -455,7 +446,7 @@ export async function formulaReport(q: CatalogQuery, finds: readonly OwnerFind[]
     version: FORMULAS_VERSION,
     classes: formulaClasses(rows),
     recall: [2, 3].map((floor) => formulaRecall(rows, finds, floor, files)),
-    precision: formulaPrecision(verdicts),
+    precision: formulaPrecision(verdicts, 0, FORMULAS_VERSION),
     generic: GENERIC_FORMULAS.length,
   };
 }
@@ -473,7 +464,7 @@ export function formulasMarkdown(report: FormulaReport, top: number = 30): strin
     "## Formula skeletons",
     "",
     `The atlas found ${report.classes.length} skeletons with ${FORMULA_MIN_LEAD} or more arithmetic operators in 2 or more repositories. The stop list has ${report.generic} generic forms.`,
-    "Each class is a lead to read, not a move.",
+    `Each class is a lead to read, not a move. ${report.classes.filter((c) => c.home !== null).length} of them have a home, from the table of known formulas.`,
     "",
     "| Floor | Owner finds in a class | Finds in the catalog |",
     "| --- | --- | --- |",

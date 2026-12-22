@@ -199,6 +199,8 @@ An arithmetic expression inside a function, with 2 or more arithmetic operators 
 - An expression with a string, a template, a spread or a function has no skeleton.
 - The command `formulas` groups the rows of the current files outside the tests by hash. A class has 3 or more operators and 2 or more repositories. A class whose places are the places of a longer class is not a class of its own.
 - The stop list `GENERIC_FORMULAS` removes the generic forms. The recall comes from the fixed benchmark `labels/finds-1.jsonl` at the floors 2 and 3.
+- The home of a class comes from its formula: `KNOWN_FORMULAS` (`formula-homes.ts`) has a pattern, an area of `conventions map` and a reason for each known formula. Another formula has no home.
+- The home precision counts only the verdicts on leads of the current `FORMULAS_VERSION`.
 
 ### `dependency`
 
@@ -348,6 +350,14 @@ A fact about a subject that tells of a problem or a risk.
 | `result` | JSON | The answer, in the schema of the task. |
 | `input_tokens`, `output_tokens` | integer | The cost. |
 | `at` | time | |
+
+The command `codeatlas fan-out` plans the next judgments (`fan-out.ts`). It starts no model, and the table is not built yet.
+
+- `labels/pilot-1.jsonl` and `labels/subset-1.jsonl` keep the paid judgments, so a new database does not pay again. A row with no `prompt` has the version `purpose-home/1`.
+- The population is the population of the sample: one function for each `renamed` hash. A function that only moved, or that only got another name, keeps its judgment.
+- The function with the most copies comes first. The plan stops at the first function that does not fit in the budget.
+- The estimate uses the measured cost of the first run: 1,290,881 tokens for 25,076 lines.
+- The command has no default budget. A person approves the number.
 
 ### `label` (the hand-labeled sample)
 
