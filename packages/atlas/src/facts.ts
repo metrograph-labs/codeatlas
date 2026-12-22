@@ -10,7 +10,7 @@ import { isNode, type AstNode } from "./shape.ts";
 import { tokenLines, tokensInLines } from "./tokens.ts";
 
 /** The version of the facts. A new version makes the catalog read each blob again. */
-export const FACTS_VERSION: string = "facts/5";
+export const FACTS_VERSION: string = "facts/6";
 
 export type SymbolKind = "function" | "method" | "class" | "variable" | "type" | "interface" | "enum" | "namespace";
 
@@ -519,6 +519,8 @@ const NO_USES: ReadonlySet<string> = new Set([
   "JSXText",
   "JSXNamespacedName",
 ]);
+/** The assignments that give the right side to the name, or keep the name. */
+const ASSIGNS: ReadonlySet<string> = new Set(["=", "||=", "??="]);
 /** The wrappers that keep the use of their expression: `(fetch)(u)` and `fetch!(u)` give the use `call` of `fetch`. */
 const WRAPPERS: ReadonlySet<string> = new Set(["ParenthesisExpression", "TsNonNullExpression", "TsAsExpression", "TsSatisfiesExpression", "TsTypeAssertion", "TsConstAssertion", "TsInstantiation"]);
 
@@ -527,9 +529,17 @@ interface Scope {
   readonly parent: Scope | null;
   readonly hoists: boolean;
   readonly names: Set<string>;
+  /** The values that the code gives to a name of the scope. A name with no value that the walk can follow has the value `null`. */
+  readonly values: Map<string, BoundValue[]>;
 }
 
-/** One use of a name, before the walk knows all bindings. `via` is the global object of a member, as `globalThis`. */
+/** One value of a name: the expression and its scope, or `null` when the walk cannot follow the value. */
+type BoundValue = { readonly expression: unknown; readonly scope: Scope } | null;
+
+/** The part of an expression in an alias: the global object, no object (as `null` or `this`), or another value. */
+type AliasPart = "global" | "neutral" | "other";
+
+/** One use of a name, before the walk knows all bindings. `via` is the object of a member, as `globalThis` or an alias of it. */
 interface NameUse {
   readonly name: string;
   readonly use: GlobalUse;
@@ -542,10 +552,15 @@ interface NameUse {
  * This function gives the names of the global scope that the items of a module use. The walk keeps the bindings of each
  * scope and each use of a name. After the walk, a use is global when no scope that holds it binds the name. Thus a
  * `var` or a function that the code uses before its declaration is bound.
+ *
+ * A member of an alias of the global object is also a use of the member name, as `root.WebSocket` after
+ * `var root = self || window`. A name is an alias when each value that the file gives to it is a global object, another
+ * alias or no object. One or more of the values is a global object. The parameter of a function that the code calls in
+ * place gets the value of its argument.
  */
 function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
   const uses: NameUse[] = [];
-  const scopeOf = (parent: Scope | null, hoists: boolean, names: readonly string[] = []): Scope => ({ parent, hoists, names: new Set(names) });
+  const scopeOf = (parent: Scope | null, hoists: boolean, names: readonly string[] = []): Scope => ({ parent, hoists, names: new Set(names), values: new Map() });
   const hoisted = (scope: Scope): Scope => {
     let current = scope;
     while (!current.hoists && current.parent !== null) current = current.parent;
@@ -559,6 +574,15 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
   const bind = (scope: Scope, name: string | undefined): void => {
     if (name !== undefined) scope.names.add(name);
   };
+  const give = (scope: Scope, name: string, value: BoundValue): void => {
+    const values = scope.values.get(name);
+    if (values === undefined) scope.values.set(name, [value]);
+    else values.push(value);
+  };
+  /** The assignments to a name. The walk knows the scope of the name only at its end. */
+  const assigned: { readonly name: string; readonly scope: Scope; readonly value: BoundValue }[] = [];
+  /** The arguments of the functions that the code calls in place, with the scope of the call. */
+  const called = new Map<AstNode, { readonly args: readonly unknown[]; readonly scope: Scope }>();
   const key = (node: unknown, scope: Scope): void => {
     if (isNode(node) && node.type === "Computed") walk(node["expression"], scope);
   };
@@ -570,13 +594,21 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
     return isNode(expression) && expression.type === "StringLiteral" ? String(expression["value"]) : undefined;
   };
 
-  /** A pattern binds its names in `into`. With no `into`, the pattern is the target of an assignment, and each name in it is a use. */
-  const pattern = (node: unknown, scope: Scope, into: Scope | null): void => {
+  /**
+   * A pattern binds its names in `into`. With no `into`, the pattern is the target of an assignment, and each name in it
+   * is a use. Only a pattern that is one name gets the value.
+   */
+  const pattern = (node: unknown, scope: Scope, into: Scope | null, value: BoundValue = null): void => {
     if (!isNode(node)) return;
     switch (node.type) {
       case "Identifier":
-        if (into === null) refer(String(node["value"]), "read", node, scope);
-        else into.names.add(String(node["value"]));
+        if (into === null) {
+          refer(String(node["value"]), "read", node, scope);
+          assigned.push({ name: String(node["value"]), scope, value });
+        } else {
+          into.names.add(String(node["value"]));
+          give(into, String(node["value"]), value);
+        }
         return;
       case "ArrayPattern":
         for (const element of (node["elements"] as readonly unknown[] | undefined) ?? []) pattern(element, scope, into);
@@ -602,7 +634,7 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
       case "Parameter":
       case "TsParameterProperty":
         walk(node["decorators"], scope);
-        pattern(node["pat"] ?? node["param"], scope, into);
+        pattern(node["pat"] ?? node["param"], scope, into, value);
         return;
       default:
         // A member or another expression as the target of an assignment
@@ -615,7 +647,11 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
     const inner = scopeOf(scope, true, name === undefined ? [] : [name]);
     if (node.type !== "ArrowFunctionExpression") inner.names.add("arguments");
     walk(node["decorators"], scope);
-    for (const param of (node["params"] as readonly unknown[] | undefined) ?? []) pattern(param, inner, inner);
+    // A function with a name can call itself with other values, so its parameters have no value here
+    const call = name === undefined ? called.get(node) : undefined;
+    ((node["params"] as readonly unknown[] | undefined) ?? []).forEach((param, i) => {
+      pattern(param, inner, inner, call !== undefined && i < call.args.length ? { expression: call.args[i], scope: call.scope } : null);
+    });
     walk(node["body"], inner);
   };
 
@@ -634,11 +670,31 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
     }
   };
 
-  /** A member: its object is a use. A member of a global object is also a use of the member name, if the file does not bind the object. */
+  const unwrap = (node: unknown): unknown => {
+    let inner = node;
+    while (isNode(inner) && WRAPPERS.has(inner.type)) inner = inner["expression"];
+    return inner;
+  };
+
+  /** A call of a function in place, as `(function (root) {})(window)` or with `.call(this, window)`: the walk keeps its arguments. */
+  const callInPlace = (node: AstNode, scope: Scope): void => {
+    let callee = unwrap(node["callee"]);
+    let skip = 0;
+    if (isNode(callee) && callee.type === "MemberExpression" && memberName(callee["property"]) === "call") {
+      callee = unwrap(callee["object"]);
+      skip = 1;
+    }
+    if (!isNode(callee) || (callee.type !== "FunctionExpression" && callee.type !== "ArrowFunctionExpression")) return;
+    const args = (Array.isArray(node["arguments"]) ? (node["arguments"] as readonly { readonly spread?: unknown; readonly expression?: unknown }[]) : []).slice(skip);
+    const spread = args.findIndex((arg) => arg.spread !== null && arg.spread !== undefined);
+    called.set(callee, { args: (spread === -1 ? args : args.slice(0, spread)).map((arg) => arg.expression), scope });
+  };
+
+  /** A member: its object is a use. A member of a global object or of an alias of it is also a use of the member name. */
   const member = (node: AstNode, scope: Scope, use: GlobalUse): void => {
     const via = nameOf(node["object"]);
     const name = memberName(node["property"]);
-    if (via !== undefined && GLOBAL_OBJECTS.has(via) && name !== undefined) refer(name, use, node["property"] as AstNode, scope, via);
+    if (via !== undefined && name !== undefined) refer(name, use, node["property"] as AstNode, scope, via);
     walk(node["object"], scope);
     key(node["property"], scope);
   };
@@ -679,18 +735,20 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
       }
       case "CallExpression":
       case "NewExpression":
+        callInPlace(node, scope);
         walk(node["callee"], scope, node.type === "NewExpression" ? "new" : "call");
         return walk(node["arguments"], scope);
       case "UnaryExpression":
         return walk(node["argument"], scope, node["operator"] === "typeof" ? "typeof" : "read");
       case "AssignmentExpression":
-        pattern(node["left"], scope, null);
+        pattern(node["left"], scope, null, ASSIGNS.has(String(node["operator"])) ? { expression: node["right"], scope } : null);
         return walk(node["right"], scope);
       case "VariableDeclaration":
       case "UsingDeclaration": {
         const into = node["kind"] === "var" ? hoisted(scope) : scope;
         for (const declarator of nodes(node["declarations"] ?? node["decls"])) {
-          pattern(declarator["id"], scope, into);
+          // A name with no first value gets its values from the assignments
+          pattern(declarator["id"], scope, into, { expression: declarator["init"], scope });
           walk(declarator["init"], scope);
         }
         return;
@@ -726,7 +784,16 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
         const inner = scopeOf(scope, false);
         const left = node["left"];
         if (isNode(left) && left.type !== "VariableDeclaration" && left.type !== "UsingDeclaration") pattern(left, inner, null);
-        else walk(left, inner);
+        else {
+          walk(left, inner);
+          // Each turn of the loop gives a new value to the name
+          if (isNode(left)) {
+            for (const declarator of nodes(left["declarations"] ?? left["decls"])) {
+              const name = nameOf(declarator["id"]);
+              if (name !== undefined) give(left["kind"] === "var" ? hoisted(inner) : inner, name, null);
+            }
+          }
+        }
         for (const field of ["init", "test", "update", "right", "body"]) walk(node[field], inner);
         return;
       }
@@ -781,13 +848,86 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
 
   walk(body, scopeOf(null, true));
 
-  const bound = (name: string, scope: Scope): boolean => {
-    for (let current: Scope | null = scope; current !== null; current = current.parent) if (current.names.has(name)) return true;
-    return false;
+  const holder = (name: string, scope: Scope): Scope | undefined => {
+    for (let current: Scope | null = scope; current !== null; current = current.parent) if (current.names.has(name)) return current;
+    return undefined;
+  };
+  for (const one of assigned) {
+    const scope = holder(one.name, one.scope);
+    if (scope !== undefined) give(scope, one.name, one.value);
+  }
+
+  const parts = new Map<Scope, Map<string, AliasPart>>();
+  /** The part of all values of a bound name together. A name whose values name the name itself is neutral at that place. */
+  const partOfName = (name: string, scope: Scope): AliasPart => {
+    let known = parts.get(scope);
+    if (known === undefined) parts.set(scope, (known = new Map()));
+    const old = known.get(name);
+    if (old !== undefined) return old;
+    known.set(name, "neutral");
+    const values = scope.values.get(name);
+    const part = values === undefined ? "other" : together(values, (value) => (value === null ? "other" : partOf(value.expression, value.scope)));
+    known.set(name, part);
+    return part;
+  };
+  const together = <T>(items: readonly T[], part: (item: T) => AliasPart): AliasPart => {
+    let all: AliasPart = "neutral";
+    for (const item of items) {
+      const one = part(item);
+      if (one === "other") return "other";
+      if (one === "global") all = "global";
+    }
+    return all;
+  };
+  /** The part of an expression. A conditional and a `||` give one of their operands, and a `&&` gives its right operand or no object. */
+  const partOf = (expression: unknown, scope: Scope): AliasPart => {
+    const node = unwrap(expression);
+    if (!isNode(node)) return "neutral";
+    switch (node.type) {
+      case "Identifier": {
+        const name = String(node["value"]);
+        const at = holder(name, scope);
+        if (at !== undefined) return partOfName(name, at);
+        return GLOBAL_OBJECTS.has(name) ? "global" : name === "undefined" ? "neutral" : "other";
+      }
+      case "NullLiteral":
+      case "ThisExpression":
+        return "neutral";
+      case "UnaryExpression":
+        return node["operator"] === "void" ? "neutral" : "other";
+      case "BooleanLiteral":
+        return node["value"] === false ? "neutral" : "other";
+      case "ObjectExpression":
+        return nodes(node["properties"]).length === 0 ? "neutral" : "other";
+      case "ConditionalExpression":
+        return together([node["consequent"], node["alternate"]], (one) => partOf(one, scope));
+      case "BinaryExpression":
+        if (node["operator"] === "&&") return partOf(node["right"], scope);
+        return node["operator"] === "||" || node["operator"] === "??" ? together([node["left"], node["right"]], (one) => partOf(one, scope)) : "other";
+      case "AssignmentExpression":
+        return node["operator"] === "=" ? partOf(node["right"], scope) : "other";
+      case "CallExpression":
+        return isGlobalThisCall(node) ? "global" : "other";
+      default:
+        return "other";
+    }
+  };
+  /** The old text for the global object: `Function("return this")()`, also with `new`. */
+  const isGlobalThisCall = (node: AstNode): boolean => {
+    const made = unwrap(node["callee"]);
+    if (!isNode(made) || (made.type !== "CallExpression" && made.type !== "NewExpression") || nameOf(unwrap(made["callee"])) !== "Function") return false;
+    const text = (made["arguments"] as readonly { readonly expression?: unknown }[] | undefined)?.[0]?.expression;
+    return isNode(text) && text.type === "StringLiteral" && /^\s*return this;?\s*$/.test(String(text["value"]));
+  };
+  /** A use is global when no scope binds its name. A member is global when its object is a global object or an alias of it. */
+  const isGlobal = (use: NameUse): boolean => {
+    if (use.via === undefined) return holder(use.name, use.scope) === undefined;
+    const scope = holder(use.via, use.scope);
+    return scope === undefined ? GLOBAL_OBJECTS.has(use.via) : partOfName(use.via, scope) === "global";
   };
   const entries = new Map<string, { name: string; use: GlobalUse; line: number; count: number }>();
   for (const use of uses) {
-    if (bound(use.via ?? use.name, use.scope)) continue;
+    if (!isGlobal(use)) continue;
     const id = `${use.name}\u0000${use.use}`;
     const entry = entries.get(id);
     if (entry === undefined) entries.set(id, { name: use.name, use: use.use, line: use.line, count: 1 });
