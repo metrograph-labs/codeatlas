@@ -160,6 +160,10 @@ CREATE TABLE IF NOT EXISTS coverage_function (
   snapshot TEXT NOT NULL REFERENCES snapshot(id), path TEXT NOT NULL, line INTEGER NOT NULL, name TEXT NOT NULL, hits INTEGER NOT NULL,
   PRIMARY KEY (snapshot, path, line, name)
 );
+-- The git blob of each file with a coverage report, at the commit of the coverage run
+CREATE TABLE IF NOT EXISTS coverage_blob (
+  snapshot TEXT NOT NULL REFERENCES snapshot(id), path TEXT NOT NULL, oid TEXT NOT NULL, PRIMARY KEY (snapshot, path)
+);
 -- Layer 1c: the churn of each file in the window of days before the scan, from the git history
 CREATE TABLE IF NOT EXISTS churn_run (
   snapshot TEXT PRIMARY KEY REFERENCES snapshot(id), days INTEGER NOT NULL, "until" TEXT NOT NULL
@@ -506,7 +510,6 @@ export class Catalog {
     });
   }
 
-  /** This method replaces the coverage of the snapshot `snapshot`. */
   /**
    * This method writes the churn of the files of a snapshot in the window of `days` that ends at `until`. A file with
    * no row in a snapshot with a `churn_run` row has no commit in the window.
@@ -545,9 +548,10 @@ export class Catalog {
     if (cause !== undefined) this.db.prepare("INSERT INTO read_miss (snapshot, subject, cause) VALUES (?, ?, ?)").run(snapshot, subject, cause);
   }
 
+  /** This method replaces the coverage of the snapshot `snapshot`. */
   putCoverage(snapshot: string, run: CoverageRun): void {
     transaction(this.db, () => {
-      for (const table of ["coverage_run", "coverage_file", "coverage_function"]) this.db.prepare(`DELETE FROM ${table} WHERE snapshot = ?`).run(snapshot);
+      for (const table of ["coverage_run", "coverage_file", "coverage_function", "coverage_blob"]) this.db.prepare(`DELETE FROM ${table} WHERE snapshot = ?`).run(snapshot);
       this.db
         .prepare('INSERT INTO coverage_run (snapshot, run_id, "commit", created_at, artifacts, unmatched) VALUES (?, ?, ?, ?, ?, ?)')
         .run(snapshot, run.runId, run.commit, run.createdAt, JSON.stringify(run.artifacts), run.unmatched);
@@ -559,6 +563,14 @@ export class Catalog {
       }
       const fn = this.db.prepare("INSERT OR IGNORE INTO coverage_function (snapshot, path, line, name, hits) VALUES (?, ?, ?, ?, ?)");
       for (const f of run.functions) fn.run(snapshot, f.path, f.line, f.name, f.hits);
+      const paths = new Set([...run.files, ...run.functions].map((f) => f.path));
+      const own = this.db.prepare("INSERT INTO coverage_blob (snapshot, path, oid) SELECT snapshot, path, oid FROM file WHERE snapshot = ? AND path = ?");
+      const other = this.db.prepare("INSERT INTO coverage_blob (snapshot, path, oid) VALUES (?, ?, ?)");
+      for (const path of paths) {
+        const oid = run.blobs?.get(path);
+        if (run.blobs === undefined) own.run(snapshot, path);
+        else if (oid !== undefined) other.run(snapshot, path, oid);
+      }
     });
   }
 

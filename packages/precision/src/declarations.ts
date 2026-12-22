@@ -127,9 +127,11 @@ function programOf(root: string): { readonly program: ts.Program; readonly files
   return { program: ts.createProgram({ rootNames: [...files], options: OPTIONS, host }), files };
 }
 
-type FunctionNode = ts.FunctionLikeDeclaration;
+/** A function of the syntax tree of the compiler. */
+export type FunctionNode = ts.FunctionLikeDeclaration;
 
-const isFunctionNode = (node: ts.Node | undefined): node is FunctionNode =>
+/** This function tells if a node is a function, a method, a constructor or an accessor. */
+export const isFunctionNode = (node: ts.Node | undefined): node is FunctionNode =>
   node !== undefined &&
   (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node) || ts.isAccessor(node));
 
@@ -150,7 +152,7 @@ function functionOf(declaration: ts.Declaration): FunctionNode | undefined {
 }
 
 /** The name of a function, as the atlas gives it: its own name, or the name of the declaration that holds it. */
-function nameOf(node: FunctionNode): string | undefined {
+export function nameOf(node: FunctionNode): string | undefined {
   if (ts.isConstructorDeclaration(node)) return "constructor";
   if (node.name !== undefined) return textOf(node.name);
   let holder: ts.Node = node.parent;

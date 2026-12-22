@@ -123,6 +123,7 @@ export interface CatalogColumns {
     readonly lines_covered: "integer";
   };
   readonly coverage_function: { readonly snapshot: "text"; readonly path: "text"; readonly line: "integer"; readonly name: "text"; readonly hits: "integer" };
+  readonly coverage_blob: { readonly snapshot: "text"; readonly path: "text"; readonly oid: "text" };
   readonly churn_run: { readonly snapshot: "text"; readonly days: "integer"; readonly until: "text" };
   readonly churn: { readonly snapshot: "text"; readonly path: "text"; readonly commits: "integer"; readonly authors: "integer"; readonly last_at: "text" };
   readonly pull_run: { readonly snapshot: "text"; readonly at: "text" };
@@ -296,6 +297,7 @@ export const CATALOG_COLUMNS: CatalogColumns = {
     lines_covered: "integer",
   },
   coverage_function: { snapshot: "text", path: "text", line: "integer", name: "text", hits: "integer" },
+  coverage_blob: { snapshot: "text", path: "text", oid: "text" },
   churn_run: { snapshot: "text", days: "integer", until: "text" },
   churn: { snapshot: "text", path: "text", commits: "integer", authors: "integer", last_at: "text" },
   pull_run: { snapshot: "text", at: "text" },

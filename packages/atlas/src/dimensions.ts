@@ -197,19 +197,14 @@ export const DIMENSIONS: readonly Dimension[] = [
   {
     id: "coverage",
     title: "Test coverage",
-    definition: "1 when the CI coverage report has a hit of the function, 0 when it has none. With no record of the function, the line coverage of its file.",
+    definition: "1 when the CI coverage report has a hit of the function, 0 when it has none. A function has no value when the report has no record of it, or when its file changed after the run.",
     unit: "fraction",
     scope: "function",
     extractor: "ci",
-    source: "coverage_function.hits, coverage_file.lines_covered",
+    source: "coverage_function.hits, coverage_blob.oid",
     higherIsWorse: false,
     tenets: [6],
-    precision: null,
-    gap: {
-      cause: "Few repositories put a function report of their coverage on `main`. No second tool measures the coverage of a function.",
-      next: "Run the tests of a sample again with coverage, and compare the hits of each function with the report.",
-      item: "CA26",
-    },
+    precision: { method: "a probe in the source of each function, and a new run of the tests", agree: 339, checked: 339, at: "2026-12-22" },
   },
   {
     id: "hotspot",
@@ -222,7 +217,7 @@ export const DIMENSIONS: readonly Dimension[] = [
     higherIsWorse: true,
     precision: null,
     gap: {
-      cause: "The hotspot is the product of the cognitive complexity, the churn and the coverage. The coverage has no check.",
+      cause: "The hotspot is the product of the cognitive complexity, the churn and the coverage. The three parts count, and the hotspot has no rule for that.",
       next: "The hotspot counts when each of its three parts counts. The ratchet uses it after that.",
       item: "CA27",
     },
@@ -366,16 +361,11 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
   const fnCoverage = await q
     .selectFrom("current_file as f")
     .innerJoin("coverage_function as c", (join) => join.onRef("c.snapshot", "=", "f.snapshot").onRef("c.path", "=", "f.path"))
+    // A report of an older commit has the lines of that commit: only a file that did not change has the same lines
+    .innerJoin("coverage_blob as b", (join) => join.onRef("b.snapshot", "=", "f.snapshot").onRef("b.path", "=", "f.path").onRef("b.oid", "=", "f.oid"))
     .where("f.test", "=", 0)
     .select(["f.repo as repo", "f.path as path", "c.line as line", (eb) => eb.fn.max<number>("c.hits").as("hits")])
     .groupBy(["f.repo", "f.path", "c.line"])
-    .execute();
-  const fileCoverage = await q
-    .selectFrom("current_file as f")
-    .innerJoin("coverage_file as c", (join) => join.onRef("c.snapshot", "=", "f.snapshot").onRef("c.path", "=", "f.path"))
-    .where("f.test", "=", 0)
-    .where("c.lines", ">", 0)
-    .select(["f.repo as repo", "f.path as path", "c.lines as lines", "c.lines_covered as covered"])
     .execute();
   const imports = await q
     .selectFrom("current_file as f")
@@ -390,14 +380,13 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
   const churnRepos = new Set(churnRuns.map((row) => row.repo));
   const churnOf = new Map(churn.map((row) => [`${row.repo}\0${row.path}`, row.commits]));
   const hitsOf = new Map(fnCoverage.map((row) => [`${row.repo}\0${row.path}\0${row.line}`, Number(row.hits)]));
-  const linesOf = new Map(fileCoverage.map((row) => [`${row.repo}\0${row.path}`, row.covered / row.lines]));
   const markerLines = new Map<string, number[]>();
   for (const row of markers) markerLines.set(row.blob, [...(markerLines.get(row.blob) ?? []), row.line]);
 
   const functions = symbols.map((s): FunctionIndexRow => {
     const file = `${s.repo}\0${s.path}`;
     const hits = hitsOf.get(`${file}\0${s.line}`);
-    const coverage = hits === undefined ? linesOf.get(file) : hits > 0 ? 1 : 0;
+    const coverage = hits === undefined ? undefined : Number(hits > 0);
     const churnValue = churnRepos.has(s.repo) ? (churnOf.get(file) ?? 0) : undefined;
     const cognitive = s.cognitive ?? 0;
     const later: Record<string, number> = {};

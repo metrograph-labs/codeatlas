@@ -274,6 +274,7 @@ The command `codeatlas coverage` reads the coverage of the tests from the CI art
 - The table `coverage_run` has the run, its commit, its artifacts, and the count of the report keys that match no file.
 - The table `coverage_file` has the statements, branches, functions and lines of each file, from `coverage-summary.json`.
 - The table `coverage_function` has the hits of each function, from `coverage-final.json`. Only the template standard writes this file.
+- The table `coverage_blob` has the git object id of each file at the commit of the run. The command fills it only when the run is of another commit than the snapshot.
 - A report key is an absolute path of the CI runner. The longest tail of the key that is a file of the snapshot is its path.
 - A function of `coverage_function` joins a `symbol` by its file and the line of its name.
 - An artifact of another format, for example a list of floors, gets a run with no files.
@@ -522,6 +523,18 @@ A dimension is an attribute of a function, a file, a repository or a pull reques
 - A dimension that does not count has a gap: the cause of the misses, the next step and its item of `docs/ROADMAP.md`. The site shows each gap from `data/dimensions.json`.
 - A column that a later facts version adds goes into `ADDED_COLUMNS` (`store.ts`). An older database of the same schema gets the column when it opens.
 - `dimensions/5` counts the fan-in by declaration. Before that, two functions with one name shared their calls.
+- `dimensions/5` gives the coverage of a function only from its own record. The file must be the same at the commit of the run and at the snapshot. Before that, the line coverage of the file was the value of a function with no record.
+
+#### The check of the coverage
+
+The command `codeatlas-precision --coverage` checks the coverage. Each clone needs its installed packages and its build, so the catalog job does not run this check.
+
+- The check draws packages with a seed, and then functions of these packages that have a coverage value.
+- It puts one call at the start of the body of each function of the sample. Then it runs the tests of the package again, with no coverage tool.
+- A function whose call ran in a test worker has the reference value 1. A function that only a child process reached has the value 0, because V8 does not count it.
+- A run counts when each test file started and at most 2 percent of the tests failed. The functions of a run that does not count have no reference value.
+- After the run, the check puts the sources back.
+- On 2026-12-22, 339 of 339 functions agreed, in 14 packages of 7 repositories. 61 functions had no reference value.
 
 #### Fan-in
 
@@ -560,6 +573,7 @@ The package `@codeatlas/precision` checks the dimensions of functions and files.
 | `churn` | `git log` of each file alone, in the window of `churn_run` |
 | `fan_in` | The declaration of the callee of each call of the repository, from the TypeScript compiler |
 | `imports` | `ts.preProcessFile` of the TypeScript compiler |
+| `coverage` | A probe in the source of each function, and a new run of the tests (`--coverage`) |
 
 - The check finds the function of the tool by its last line, and by its first line or the line before it.
 - A function that the tool does not find is not in the count. The report gives these functions as "not found".

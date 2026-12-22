@@ -86,14 +86,14 @@ describe("codeIndex", () => {
       const summaries = dimensionSummaries(index);
       expect(summaries.find((s) => s.id === "length")).toMatchObject({ count: 3, max: 7, top: "app:src/load.ts:4", counts: true });
       const markdown = dimensionsMarkdown(summaries);
-      expect(markdown).toContain(`The catalog has ${DIMENSIONS.length} dimensions. 13 passed a check of their precision, so only they count.`);
+      expect(markdown).toContain(`The catalog has ${DIMENSIONS.length} dimensions. 14 passed a check of their precision, so only they count.`);
       expect(markdown).toContain("| Length | lines | parser | 200 of 200 | 3 |");
     } finally {
       catalog.close();
     }
   });
 
-  it("takes the coverage of a function from its hits, or else from the lines of its file, and the hotspot from both", async () => {
+  it("takes the coverage of a function from its hits, and the hotspot from the coverage", async () => {
     const root = repos.with({ "src/load.ts": SOURCE });
     const catalog = new Catalog(":memory:");
     try {
@@ -115,8 +115,24 @@ describe("codeIndex", () => {
       const byName = new Map(index.functions.map((f) => [f.name, f.values]));
       expect(byName.get("load")).toMatchObject({ cognitive: 1, churn: 1, coverage: 1, hotspot: 0 });
       expect(byName.get("trim")).toMatchObject({ coverage: 0, hotspot: 0 });
-      // No record of the function: the line coverage of the file
-      expect(byName.get("twice")).toMatchObject({ coverage: 0.5 });
+      // The report has no record of the function, so it has no value: the line coverage of the file is not a hit
+      expect(byName.get("twice")).not.toHaveProperty("coverage");
+    } finally {
+      catalog.close();
+    }
+  });
+
+  it("gives no coverage to a function of a file that changed after the commit of the report", async () => {
+    const root = repos.with({ "src/same.ts": "export function same() {\n  return 1;\n}\n", "src/moved.ts": "\nexport function moved() {\n  return 1;\n}\n", "src/lost.ts": "export function lost() {\n  return 1;\n}\n" });
+    const catalog = new Catalog(":memory:");
+    try {
+      const { snapshot } = scanRepoInto(catalog, "app", root, [], "2026-12-22T00:00:00Z");
+      const oid = catalog.db.prepare("SELECT oid FROM file WHERE path = 'src/same.ts'").get() as { oid: string };
+      const functions = ["same", "moved", "lost"].map((name) => ({ path: `src/${name}.ts`, line: name === "moved" ? 2 : 1, name, hits: 2 }));
+      const run = { runId: 1, commit: "older", createdAt: "2026-12-21T00:00:00Z", artifacts: ["coverage"], unmatched: 0, files: [], functions };
+      catalog.putCoverage(snapshot, { ...run, blobs: new Map([["src/same.ts", oid.oid], ["src/moved.ts", "0".repeat(40)]]) });
+      const index = await codeIndex(queryOf(catalog.db));
+      expect(index.functions.filter((f) => f.values["coverage"] !== undefined).map((f) => f.name)).toEqual(["same"]);
     } finally {
       catalog.close();
     }
