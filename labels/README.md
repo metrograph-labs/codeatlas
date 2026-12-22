@@ -15,7 +15,10 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | `owner-homes-1.jsonl` | The home of each of the 50 functions with an owner verdict, from that verdict. It is a labeled sample for CA12. |
 | `finds-1.jsonl` | The fixed recall benchmark: the 16 real copies that the owners moved, 8 from `owners-1.jsonl` and 8 from `missed-1.jsonl`. |
 | `formula-leads-1.md` | The first 30 formula leads (CA15), grouped by their home, for the owners to read. |
+| `formula-leads-2.md` | The second round: 32 leads with a home and with no verdict (CA15). The command `codeatlas formulas --leads` wrote it from the local clones of 40 public repositories, on 2026-12-22. |
 | `formulas-1.jsonl` | The owner verdicts of the formula leads (CA15): the hash of the class, the verdict, the reason and the day. |
+| `debt-markers-1.jsonl` | The verdict on each of the 70 hits of the debt marker rule in 9 npm packages. The rows have no text of the comments. |
+| `pull-age-1.jsonl` | The check of 40 pull requests older than 7 days against the REST API of GitHub. |
 | `pilot-1.jsonl` | The labels of the first pilot of Layer 2 (CA13): 172 functions of `otel-ts`, `page-lifecycle-tracker` and `ste-lint`, from one blind model. |
 
 The command `codeatlas sample` wrote `sample.json` from the catalog of the CI run 42455568174, at the commit `1b710df` of this repository. The function of an item is at its `repo`, `commit`, `path` and lines `line` to `endLine`.
@@ -59,6 +62,24 @@ The pilot labels each function of three repositories with the population rule of
 - `moves-1.md` lists the 149 moves by repository. The owner of each copy checks each move with a test before a pull request.
 - The labels have a text kind. There are 157 plain string helpers in 25 repositories, 12 Markdown parsers, 7 text measurement functions and 3 functions for English word forms.
 - No two of the 157 plain string helpers have the same shape. Thus 157 is a count by purpose, not a count of clones.
+
+## The automation ledger (CA23)
+
+Each month, this ledger lists the tasks that need a judgment, with their volume and their cost. The task with the most volume is the next one that a rule of the parser replaces. A rule replaces a task only when its precision passes the gate on the owner verdicts.
+
+### The first entry
+
+| Task | Who does it | Volume | Cost in tokens | Right results |
+| --- | --- | --- | --- | --- |
+| The home of a function with a copy or a shared name (CA14) | A model | 999 functions, 25,076 lines | 1,290,881 | 8 of 50 checked moves: 0.160 [0.083, 0.285] |
+| The home of each function of three repositories (CA13) | A model | 172 functions, 4,303 lines | 216,583 | The owners did not check them |
+| The formula leads (CA15) | A rule | 30 leads | 0 | Real copies 24 of 30: 0.800 [0.627, 0.905]. The right home 7 of 24: 0.292 [0.149, 0.492] |
+| The planned pairs (CA5) | A rule | 41 pairs | 0 | 18 of 41: 0.439 [0.299, 0.590] |
+
+- The task with the most volume is the home of a function with a copy. It used 86 % of the counted tokens.
+- One part of it is a rule now: a function that calls the home for its general part gets no pull request. The rule took 8 of the 157 moves away.
+- The largest group of errors is a home for a function that has none: 32 of the 50 verdicts. Thus the next rule finds this case before the model reads the function.
+- The owners also used tokens for their verdicts. The atlas does not count them, so the cost of a rule is not zero for the owners.
 
 ## The owner sample for CA12
 
@@ -187,9 +208,11 @@ The field `owner` of `members-1.jsonl` has the verdict of the owner of each of t
 
 ## The formula leads (CA15)
 
-The command `codeatlas formulas` gives the classes of formula skeletons. The first 30 classes go to their owners as leads to read.
+The command `codeatlas formulas` gives the classes of formula skeletons. The first 30 classes go to their owners as leads to read. The option `--leads` writes the next round. It has only the classes with a home and with no verdict, because only they test the table of known formulas.
 
-- Each lead names its home from `conventions map`.
+- In the first round, the words of the paths gave the home. Since `formulas/2`, a table of known formulas gives it (`formula-homes.ts`). A lead whose formula is not in the table names no home.
+- The table is right for the 19 copies of the first round that it knows, and it gives no home to the 6 wrong classes. These verdicts also made the table, so this is not its precision.
+- The verdicts of the second round give the home precision of the table. Each of them has the field `version`.
 - Each owner verdict goes into `formulas-1.jsonl`.
 - A lead makes three claims: the class is a real copy, the home is right, and each named member is a copy. Each claim has its precision.
 - From the second round, an owner gives one of 4 labels:
@@ -207,3 +230,25 @@ The command `codeatlas formulas` gives the classes of formula skeletons. The fir
 - The first round has 7 right, 17 partial and 6 wrong verdicts. The copy precision is 24 of 30: 0.800 [0.627, 0.905]. The home precision is 7 of 24: 0.292 [0.149, 0.492]. Thus the copies are real, and the choice of the home is the weak part.
 - Each run gives the recall of `finds-1.jsonl` at the floors 2 and 3. Thus a change of the scan shows as a gain or a loss.
 - The scan costs no model tokens. The report gives the tokens for each right move.
+
+## The precision of the tenet checks
+
+### The debt markers
+
+The dimension `debt_marker` counts a TODO, FIXME, HACK or XXX that names no issue and no date.
+
+- The repositories of the atlas have fewer than 10 such markers. Thus the check reads the code of npm packages.
+- The rule was made on the comments of other packages. The 64 packages of this check were not in that set.
+- The rule has 70 hits in 9 of the 64 packages. One model read each hit with the lines around it. It is not a person.
+- 69 of the 70 are right: 0.986 [0.923, 0.997].
+- The wrong hit names its issue on a later line of the comment. The rule reads only the line of the marker.
+- 48 of the 70 hits are from one package, so the hits are not independent. The interval does not include this effect.
+- The check measures the precision. It does not measure the debts that the rule misses.
+
+### The age of the pull requests
+
+The dimension `pr_age` comes from the GraphQL API of GitHub.
+
+- The seeded sample has 40 of the 345 pull requests that were open for more than 7 days. They are in 29 repositories.
+- For each one, the REST API gave the creation time and the state. 40 of 40 agree: 1.000 [0.912, 1.000].
+- The two APIs read one database. Thus the check finds an error of the reader, not an error of GitHub.

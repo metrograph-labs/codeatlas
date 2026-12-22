@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { callerOf } from "@procedures/client";
 import { createMcpHost } from "@procedures/mcp-server";
+import { notes, printer } from "./print.ts";
 import { queryOf } from "./query.ts";
 import { Catalog, readOnlyCatalog } from "./store.ts";
 import { atlasTools } from "./tools.ts";
@@ -16,6 +17,7 @@ export const MCP_INSTRUCTIONS: string =
   "The tools answer questions of the codeatlas catalog of the public repositories. Ask them before you read code again. " +
   "Before you write a helper, call atlas.find with its name: it gives the copies of each function and the home of its name. " +
   "atlas.copies gives the copies of one function, atlas.near gives the functions that differ from it by some statements, atlas.homes gives the functions outside their homes, and atlas.importers gives the users of a package. " +
+  "atlas.tenets gives the counts of the quality checks of each repository, as the open debt markers and the age of the open pull requests. " +
   "With --write, atlas.rescan scans one repository again from a local clone after a change, so the answers are current.";
 
 const flag = (argv: readonly string[], name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -27,7 +29,7 @@ const flag = (argv: readonly string[], name: string): string | undefined => (arg
 export async function mcpCommand(argv: readonly string[]): Promise<number> {
   const db = flag(argv, "--db");
   if (db === undefined) {
-    console.error("Usage: codeatlas mcp --db <catalog.sqlite> [--write]");
+    notes.line("Usage: codeatlas mcp --db <catalog.sqlite> [--write]");
     return 2;
   }
   const write = argv.includes("--write");
@@ -45,7 +47,7 @@ export async function mcpCommand(argv: readonly string[]): Promise<number> {
       json: "compact",
     });
     await host.start();
-    console.error(`codeatlas mcp: ${host.tools().length} tools over stdio, catalog ${db}`);
+    notes.line(`codeatlas mcp: ${host.tools().length} tools over stdio, catalog ${db}`);
     await host.closed;
     return 0;
   } finally {
@@ -63,24 +65,24 @@ export async function toolCommand(argv: readonly string[]): Promise<number> {
   const positional = argv.filter((arg, i) => arg !== "--db" && argv[i - 1] !== "--db");
   const [name, text = "{}"] = positional;
   if (db === undefined || name === undefined) {
-    console.error("Usage: codeatlas tool <name> [<json input>] --db <catalog.sqlite>");
+    notes.line("Usage: codeatlas tool <name> [<json input>] --db <catalog.sqlite>");
     return 2;
   }
   let input: unknown;
   try {
     input = JSON.parse(text);
   } catch {
-    console.error(`The input is not JSON: ${text}`);
+    notes.line(`The input is not JSON: ${text}`);
     return 2;
   }
   const catalog = readOnlyCatalog(db);
   try {
     const call = callerOf(atlasTools(queryOf(catalog)).module);
     const path = name.startsWith("atlas.") ? name.split(".") : ["atlas", name];
-    console.log(JSON.stringify(await call(path, input), null, 2));
+    printer.json(await call(path, input));
     return 0;
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    notes.error(error);
     return 1;
   } finally {
     catalog.close();

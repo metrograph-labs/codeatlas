@@ -42,6 +42,11 @@ export interface CoverageRun {
   readonly functions: readonly CoverageFunction[];
   /** The report keys that match no file of the snapshot. */
   readonly unmatched: number;
+  /**
+   * The git blob of each file at the commit of the run. A function counts only when its file has the same blob in the
+   * snapshot, because a change of the file moves the lines. No map is a run of the commit of the snapshot.
+   */
+  readonly blobs?: ReadonlyMap<string, string>;
 }
 
 /** One CI artifact of a repository, as the GitHub API gives it. */
@@ -60,6 +65,8 @@ export interface ArtifactSource {
   artifacts(repo: string, name?: string): Promise<ArtifactInfo[]>;
   /** This method writes the artifact `name` of the run `runId` into the folder `dir`. */
   download(repo: string, runId: number, name: string, dir: string): Promise<void>;
+  /** This method gives the git blob of each file at the commit `commit`, by its path. */
+  blobs?(repo: string, commit: string): Promise<ReadonlyMap<string, string>>;
 }
 
 /**
@@ -81,6 +88,10 @@ export function ghArtifacts(owners: ReadonlyMap<string, string>): ArtifactSource
     },
     async download(repo, runId, name, dir) {
       await gh(["run", "download", String(runId), "-R", full(repo), "-n", name, "-D", dir], { timeoutMs: GH_DOWNLOAD_TIMEOUT_MS });
+    },
+    async blobs(repo, commit) {
+      const out = await gh(["api", `repos/${full(repo)}/git/trees/${commit}?recursive=1`, "--jq", '[.tree[] | select(.type == "blob") | [.path, .sha]]']);
+      return new Map(JSON.parse(out) as [string, string][]);
     },
   };
 }
@@ -189,7 +200,7 @@ const STANDARD_ARTIFACT = "coverage";
  * `dir`, and reads them. It gives undefined for a repository with no coverage artifact on `main`.
  *
  * The branches of a busy repository can fill the list of the newest artifacts. Then the function asks one more time,
- * for the artifacts with the standard name only.
+ * for the artifacts with the standard name only. For a run of another commit, it also reads the blobs of that commit.
  */
 export async function coverageOfRepo(source: ArtifactSource, repo: string, commit: string | null, paths: ReadonlySet<string>, dir: string): Promise<CoverageRun | undefined> {
   const run = coverageRunOf(await source.artifacts(repo), commit) ?? coverageRunOf(await source.artifacts(repo, STANDARD_ARTIFACT), commit);
@@ -200,7 +211,8 @@ export async function coverageOfRepo(source: ArtifactSource, repo: string, commi
     await source.download(repo, run.runId, name, target);
   }
   const read = coverageOfDir(dir, paths);
-  return { runId: run.runId, commit: run.commit, createdAt: run.createdAt, artifacts: run.names, ...read };
+  const blobs = run.commit === commit ? undefined : ((await source.blobs?.(repo, run.commit)) ?? new Map<string, string>());
+  return { runId: run.runId, commit: run.commit, createdAt: run.createdAt, artifacts: run.names, ...read, ...(blobs === undefined ? {} : { blobs }) };
 }
 
 /** The coverage of one repository in the report. */

@@ -12,14 +12,21 @@ import { homeCandidates, type HomeCandidate } from "./candidates.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
+import { findingsOfRepo, type Finding, type FindingPlace } from "./issues.ts";
+import { fanOutPlan } from "./fan-out.ts";
+import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
+import { tenetExport, type TenetExport } from "./tenets.ts";
 
 /** The effects of each tool: it reads the catalog and changes nothing. */
 export const CATALOG_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The effects of `atlas.rescan`: it reads a checkout and writes the catalog. A second call with no new commit changes nothing. */
 export const CATALOG_WRITE_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs"]), writes: Object.freeze(["catalog"]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.ratchet`: it reads a checkout with git and changes nothing. */
+export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["fs"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The most rows that one answer of a tool gives. A larger answer costs the tokens of the agent. */
 export const TOOL_ROW_LIMIT = 200;
@@ -251,6 +258,26 @@ const ImportersOutput: z.ZodType<{ importers: ImportPlace[] }> = z.object({
   importers: z.array(z.object({ repo: z.string(), path: z.string(), line: z.number(), kind: z.string() })),
 });
 
+const TenetsInput = z.object({ repo: z.string().optional().describe("Only the rows of this repository. The totals stay the totals of all repositories") });
+
+const TenetsOutput: z.ZodType<TenetExport> = z.object({
+  version: z.string(),
+  repos: z.number().describe("The repositories of the catalog"),
+  checks: z.array(
+    z.object({
+      id: z.enum(["debt-marker", "pin-drift", "ci-coverage", "pr-age"]),
+      tenets: z.array(z.number()),
+      dimension: z.string(),
+      unit: z.string(),
+      rule: z.string().describe("The rule that a unit passes"),
+      at: z.string().nullable(),
+      total: z.object({ numerator: z.number(), denominator: z.number(), low: z.number().nullable(), high: z.number().nullable() }),
+      repos: z.array(z.object({ repo: z.string(), owner: z.string().nullable(), numerator: z.number(), denominator: z.number(), skipped: z.number().optional() })),
+      unread: z.array(z.object({ repo: z.string(), owner: z.string().nullable(), cause: z.string() })).describe("The repositories whose read failed. They are not a pass"),
+    }),
+  ),
+});
+
 const meta = (description: string, effects: Effects = CATALOG_READ_EFFECTS) => ({ description, args: [], shorts: {}, output: "json", effects });
 
 const RescanInput = z.object({
@@ -267,6 +294,83 @@ const RescanOutput: z.ZodType<RescanResult> = z.object({
   reused: z.number(),
   errors: z.number(),
   ms: z.number(),
+});
+
+const FindingsInput = z.object({
+  repo: z.string().min(1).describe("The repository, for example codeatlas"),
+  owner: z.string().min(1).describe("The GitHub owner of the repository"),
+  limit: z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most findings to give. The default is 20"),
+});
+
+const FanOutInput = z.object({
+  prompt: z.string().min(1).describe("The version of the prompt, for example purpose-home/1"),
+  model: z.string().min(1).describe("The id of the model"),
+  budget: z.number().int().min(0).describe("The approved tokens. The plan stays under it"),
+  judged: z
+    .array(z.object({ subject: z.string().min(1), prompt: z.string().optional(), model: z.string().optional() }))
+    .optional()
+    .describe("The judgments that are paid: the code hash, the prompt version and the model of each"),
+});
+
+const FanOutOutput = z.object({
+  subjects: z.number(),
+  paid: z.number(),
+  open: z.number(),
+  openTokens: z.number().describe("The estimated tokens for each function with no judgment"),
+  chosen: z.number().describe("The functions that the budget pays"),
+  tokens: z.number().describe("The estimated tokens for the chosen functions"),
+  next: z.array(z.object({ subject: z.string(), repo: z.string(), path: z.string(), name: z.string(), line: z.number(), endLine: z.number(), copies: z.number() })).describe("The first chosen functions"),
+});
+
+interface FindingsOutputValue {
+  place: FindingPlace | null;
+  findings: Finding[];
+  more: number;
+  unread: string[];
+}
+
+const FindingsOutput: z.ZodType<FindingsOutputValue> = z.object({
+  place: z.object({ owner: z.string(), repo: z.string(), commit: z.string() }).nullable().describe("It is null when the catalog has no read of the repository"),
+  findings: z.array(z.object({ key: z.string(), kind: z.string(), title: z.string(), path: z.string(), line: z.number(), endLine: z.number(), value: z.number(), limit: z.number() })),
+  more: z.number().describe("The findings that the limit leaves out"),
+  unread: z.array(z.string()).describe("The files that the parser did not read. Their findings are not known"),
+});
+
+const RatchetInput = z.object({
+  path: z.string().min(1).describe("The absolute path of a checkout of the repository"),
+  base: z.string().min(1).optional().describe("The branch or commit that the change goes into, for example origin/main. The default is the main branch of origin, and in CI the commit before the change"),
+  head: z.string().min(1).optional().describe("The changed commit. The default is HEAD"),
+  coverage: z.string().min(1).optional().describe("The absolute path of the folder with the coverage report of the base (coverage-final.json). With it, a hotspot cannot get more complex"),
+});
+
+const RatchetNumbers = z.object({ cognitive: z.number(), cyclomatic: z.number(), depth: z.number() });
+
+const RatchetRows = z.array(
+  z.object({ path: z.string(), name: z.string(), line: z.number(), dimension: z.enum(RATCHET_DIMENSIONS), before: z.number().nullable(), after: z.number(), limit: z.number() }),
+);
+
+const RatchetOutput: z.ZodType<RatchetReport> = z.object({
+  version: z.string(),
+  base: z.string(),
+  head: z.string(),
+  limits: RatchetNumbers,
+  files: z.number(),
+  functions: z.number(),
+  allowed: z.array(z.object({ function: z.string(), reason: z.string() })),
+  unread: z.array(z.object({ path: z.string(), side: z.enum(["before", "after"]), error: z.string() })),
+  added: RatchetRows.describe("The new functions over a limit"),
+  worse: RatchetRows.describe("The functions with more excess than before"),
+  rise: RatchetNumbers.describe("The change of the total excess over the limits"),
+  hotspots: z
+    .object({
+      limit: z.number(),
+      functions: z.number(),
+      valued: z.number(),
+      grown: z.array(z.object({ path: z.string(), name: z.string(), line: z.number(), hotspot: z.number(), before: z.number(), after: z.number() })),
+    })
+    .nullable()
+    .describe("The hotspots that are more complex than before, or null with no coverage report"),
+  verdict: z.enum(["pass", "fail", "no-read"]),
 });
 
 /** The options of `atlasTools`. */
@@ -351,11 +455,54 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       })
       .build(),
     createProcedure()
+      .path(["atlas", "findings"])
+      .input(FindingsInput)
+      .output(FindingsOutput)
+      .meta(meta("Give the findings of one repository, the most important first: the functions that are over the limit of the cognitive complexity"))
+      .handler(async (input) => {
+        const read = await findingsOfRepo(q, input.repo, input.owner);
+        const limit = input.limit ?? 20;
+        const findings = read?.findings ?? [];
+        return { place: read?.place ?? null, findings: findings.slice(0, limit), more: Math.max(0, findings.length - limit), unread: [...(read?.unread ?? [])] };
+      })
+      .build(),
+    createProcedure()
+      .path(["atlas", "ratchet"])
+      .input(RatchetInput)
+      .output(RatchetOutput)
+      .meta(meta("Check a change before its pull request: no new function over a limit, and no rise of the total excess of the repository", CHECKOUT_READ_EFFECTS))
+      .handler(async (input) => ratchet({ root: input.path, base: input.base, head: input.head, coverage: input.coverage }))
+      .build(),
+    createProcedure()
       .path(["atlas", "importers"])
       .input(ImportersInput)
       .output(ImportersOutput)
       .meta(meta("Give each import of a specifier in all repositories, test files included"))
       .handler(async (input) => ({ importers: (await importersOf(q, input.specifier)).slice(0, TOOL_ROW_LIMIT) }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "fanOut"])
+      .input(FanOutInput)
+      .output(FanOutOutput)
+      .meta(meta("Plan the next model judgments of functions under a budget of tokens. It starts no model, and it leaves out each judgment that is paid"))
+      .handler(async (input) => {
+        const { subjects, paid, open, openTokens, tokens, batches } = await fanOutPlan(q, input.judged ?? [], input);
+        const chosen = batches.flat();
+        const next = chosen.slice(0, TOOL_ROW_LIMIT).map(({ subject, repo, path, name, line, endLine, copies }) => ({ subject, repo, path, name, line, endLine, copies }));
+        return { subjects, paid, open, openTokens, chosen: chosen.length, tokens, next };
+      })
+      .build(),
+    createProcedure()
+      .path(["atlas", "tenets"])
+      .input(TenetsInput)
+      .output(TenetsOutput)
+      .meta(meta("Give the tenet checks: for each quality check, the units that pass and the units that apply in each repository"))
+      .handler(async (input) => {
+        const result = await tenetExport(q);
+        if (input.repo === undefined) return result;
+        const own = (row: { readonly repo: string }): boolean => row.repo === input.repo;
+        return { ...result, checks: result.checks.map((check) => ({ ...check, repos: check.repos.filter(own), unread: check.unread.filter(own) })) };
+      })
       .build(),
   ]);
 }

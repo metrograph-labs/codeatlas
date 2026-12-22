@@ -5,10 +5,13 @@
  */
 import { quantile, wilson } from "@mark1russell7/rigor-statistics";
 import { CHURN_DAYS } from "./churn.ts";
+import { fanInKey, fanInOf } from "./fan-in.ts";
 import type { CatalogQuery } from "./query.ts";
+import { PIN_AGE_LIMIT, pinAge } from "./templates.ts";
+import { debtMarkers, PULL_AGE_LIMIT, pullAges } from "./tenets.ts";
 
 /** The version of the dimension catalog. A new dimension or a new definition gives a new version. */
-export const DIMENSIONS_VERSION: string = "dimensions/3";
+export const DIMENSIONS_VERSION: string = "dimensions/5";
 
 /** A dimension counts when the Wilson lower bound of its precision check is this value or more. */
 export const DIMENSION_PRECISION_GATE: number = 0.9;
@@ -17,7 +20,7 @@ export const DIMENSION_PRECISION_GATE: number = 0.9;
 export type Extractor = "parser" | "git" | "ci" | "derived" | "model";
 
 /** The thing that a dimension measures. */
-export type DimensionScope = "function" | "module";
+export type DimensionScope = "function" | "module" | "repository" | "pull-request";
 
 /** The result of a check of a dimension against an independent source. */
 export interface DimensionPrecision {
@@ -52,13 +55,20 @@ export interface Dimension {
   readonly source: string;
   /** True when a high value is a risk. */
   readonly higherIsWorse: boolean;
-  /** The last check of the precision, or null before the first check. */
+  /**
+   * The numbers of the tenets that the dimension measures, for the tenet checks of `tenets.ts`. A tenet is a numbered
+   * rule of quality. A dimension with no number measures no tenet.
+   */
+  readonly tenets?: readonly number[];
+  /** Only for a derived dimension: the ids of the dimensions that give its value. It counts when each of them counts. */
+  readonly parts?: readonly string[];
+  /** The last check of the precision, or null before the first check. A dimension with `parts` has no check of its own. */
   readonly precision: DimensionPrecision | null;
   /** Only for a dimension that does not count: the cause and the next step. */
   readonly gap?: DimensionGap;
 }
 
-/** The dimensions of `dimensions/3`. Each one comes from the parser, the git history or the CI, with no model tokens. */
+/** The dimensions of `dimensions/5`. Each one comes from the parser, the git history or the CI, with no model tokens. */
 export const DIMENSIONS: readonly Dimension[] = [
   {
     id: "length",
@@ -156,18 +166,13 @@ export const DIMENSIONS: readonly Dimension[] = [
   {
     id: "fan_in",
     title: "Fan-in",
-    definition: "The call sites in the same repository whose callee ends with the name of the function. Two functions with one name share their calls.",
+    definition: "The call sites in the same repository, tests included, whose declaration is the function. A function has no value when a call of its name has no known declaration.",
     unit: "call sites",
     scope: "function",
     extractor: "parser",
-    source: "call_site.callee",
+    source: "call_site.target, symbol.slot",
     higherIsWorse: false,
-    precision: null,
-    gap: {
-      cause: "The count is by name. Two functions with one name share their calls, and a call of a method of another type counts too. A check by name from the TypeScript compiler agrees on 200 of 200, so the extraction is exact, but the check cannot find this error.",
-      next: "Find the declaration of each call with the TypeScript compiler, and count only the calls of the function.",
-      item: "CA25",
-    },
+    precision: { method: "the declaration of the callee of each call, from the TypeScript compiler, for functions that share their name", agree: 171, checked: 171, at: "2026-12-22" },
   },
   {
     id: "unsafe_types",
@@ -194,34 +199,26 @@ export const DIMENSIONS: readonly Dimension[] = [
   {
     id: "coverage",
     title: "Test coverage",
-    definition: "1 when the CI coverage report has a hit of the function, 0 when it has none. With no record of the function, the line coverage of its file.",
+    definition: "1 when the CI coverage report has a hit of the function, 0 when it has none. A function has no value when the report has no record of it, or when its file changed after the run.",
     unit: "fraction",
     scope: "function",
     extractor: "ci",
-    source: "coverage_function.hits, coverage_file.lines_covered",
+    source: "coverage_function.hits, coverage_blob.oid",
     higherIsWorse: false,
-    precision: null,
-    gap: {
-      cause: "Few repositories put a function report of their coverage on `main`. No second tool measures the coverage of a function.",
-      next: "Run the tests of a sample again with coverage, and compare the hits of each function with the report.",
-      item: "CA26",
-    },
+    tenets: [6],
+    precision: { method: "a probe in the source of each function, and a new run of the tests", agree: 339, checked: 339, at: "2026-12-22" },
   },
   {
     id: "hotspot",
     title: "Hotspot",
-    definition: "The cognitive complexity times the churn times one minus the coverage. A function with no coverage value counts as not covered.",
+    definition: "The cognitive complexity times the churn times one minus the coverage. A function with no value of the churn or the coverage has no hotspot.",
     unit: "points",
     scope: "function",
     extractor: "derived",
     source: "cognitive, churn, coverage",
     higherIsWorse: true,
+    parts: ["cognitive", "churn", "coverage"],
     precision: null,
-    gap: {
-      cause: "The hotspot is the product of the cognitive complexity, the churn and the coverage. The coverage has no check.",
-      next: "The hotspot counts when each of its three parts counts. The ratchet uses it after that.",
-      item: "CA27",
-    },
   },
   {
     id: "imports",
@@ -233,6 +230,47 @@ export const DIMENSIONS: readonly Dimension[] = [
     source: "import.specifier",
     higherIsWorse: true,
     precision: { method: "ts.preProcessFile of the TypeScript compiler", agree: 200, checked: 200, at: "2026-11-09" },
+  },
+  {
+    id: "debt_marker",
+    title: "Open debt markers",
+    definition: "The comment lines of a file with a TODO, FIXME, HACK or XXX that names no issue and no date.",
+    unit: "markers",
+    scope: "module",
+    extractor: "parser",
+    source: "marker.kind, marker.text",
+    higherIsWorse: true,
+    tenets: [3],
+    precision: { method: "a model that read the comment of each hit in 9 npm packages that the rule was not made on (labels/debt-markers-1.jsonl)", agree: 69, checked: 70, at: "2026-12-22" },
+  },
+  {
+    id: "pin_drift",
+    title: "Pin drift",
+    definition: `The age of the oldest change of the shared template that a repository does not have. The limit is ${PIN_AGE_LIMIT} days.`,
+    unit: "days",
+    scope: "repository",
+    extractor: "git",
+    source: "template_pin, template_version, template_change",
+    higherIsWorse: true,
+    tenets: [5],
+    precision: null,
+    gap: {
+      cause: "No independent source gives the age of the oldest missing change of a pin.",
+      next: "Read the history of each used file of the template with git alone, for a sample of the pins, and compare the days.",
+      item: "CA30",
+    },
+  },
+  {
+    id: "pr_age",
+    title: "Pull request age",
+    definition: `The days from the creation of an open pull request to the read. A draft counts too. The limit is ${PULL_AGE_LIMIT} days.`,
+    unit: "days",
+    scope: "pull-request",
+    extractor: "ci",
+    source: "pull_run.at, open_pull.created_at",
+    higherIsWorse: true,
+    tenets: [8],
+    precision: { method: "the REST API of GitHub, for pull requests over the limit (labels/pull-age-1.jsonl)", agree: 40, checked: 40, at: "2026-12-22" },
   },
 ];
 
@@ -259,16 +297,31 @@ export interface ModuleIndexRow {
   readonly values: Readonly<Record<string, number>>;
 }
 
+/** The values of the repository dimensions of one repository. */
+export interface RepoIndexRow {
+  readonly repo: string;
+  readonly values: Readonly<Record<string, number>>;
+}
+
+/** The values of the pull request dimensions of one open pull request. */
+export interface PullIndexRow {
+  readonly repo: string;
+  readonly number: number;
+  readonly values: Readonly<Record<string, number>>;
+}
+
 /** The index of the current snapshots. */
 export interface CodeIndex {
   readonly version: string;
   readonly functions: readonly FunctionIndexRow[];
+  /** Each file outside the tests. A file with no import has no value of `imports`. */
   readonly modules: readonly ModuleIndexRow[];
+  /** Each repository with a pin of the template that the catalog knows. */
+  readonly repos: readonly RepoIndexRow[];
+  readonly pulls: readonly PullIndexRow[];
 }
 
-const lastName = (callee: string): string => callee.slice(callee.lastIndexOf(".") + 1);
-
-/** This function gives the index of each function and each file outside the tests of the current snapshots. */
+/** This function gives the index of each function, file, repository and open pull request of the current snapshots. */
 export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
   const symbols = await q
     .selectFrom("current_file as f")
@@ -288,12 +341,7 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
     .select(["f.blob as blob", "c.caller as caller", (eb) => eb.fn.count<number>("c.callee").distinct().as("n")])
     .groupBy(["f.blob", "c.caller"])
     .execute();
-  const calls = await q
-    .selectFrom("current_file as f")
-    .innerJoin("call_site as c", "c.blob", "f.blob")
-    .select(["f.repo as repo", "c.callee as callee", (eb) => eb.fn.countAll<number>().as("n")])
-    .groupBy(["f.repo", "c.callee"])
-    .execute();
+  const fanIn = await fanInOf(q);
   const markers = await q
     .selectFrom("current_file as f")
     .innerJoin("marker as m", "m.blob", "f.blob")
@@ -311,16 +359,11 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
   const fnCoverage = await q
     .selectFrom("current_file as f")
     .innerJoin("coverage_function as c", (join) => join.onRef("c.snapshot", "=", "f.snapshot").onRef("c.path", "=", "f.path"))
+    // A report of an older commit has the lines of that commit: only a file that did not change has the same lines
+    .innerJoin("coverage_blob as b", (join) => join.onRef("b.snapshot", "=", "f.snapshot").onRef("b.path", "=", "f.path").onRef("b.oid", "=", "f.oid"))
     .where("f.test", "=", 0)
     .select(["f.repo as repo", "f.path as path", "c.line as line", (eb) => eb.fn.max<number>("c.hits").as("hits")])
     .groupBy(["f.repo", "f.path", "c.line"])
-    .execute();
-  const fileCoverage = await q
-    .selectFrom("current_file as f")
-    .innerJoin("coverage_file as c", (join) => join.onRef("c.snapshot", "=", "f.snapshot").onRef("c.path", "=", "f.path"))
-    .where("f.test", "=", 0)
-    .where("c.lines", ">", 0)
-    .select(["f.repo as repo", "f.path as path", "c.lines as lines", "c.lines_covered as covered"])
     .execute();
   const imports = await q
     .selectFrom("current_file as f")
@@ -328,34 +371,30 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
     .where("f.test", "=", 0)
     .select(["f.repo as repo", "f.path as path", (eb) => eb.fn.count<number>("i.specifier").distinct().as("n")])
     .groupBy(["f.repo", "f.path"])
-    .orderBy("repo")
-    .orderBy("path")
     .execute();
+  const files = await q.selectFrom("current_file").where("test", "=", 0).select(["repo", "path"]).orderBy("repo").orderBy("path").execute();
 
   const outOf = new Map(fanOut.map((row) => [`${row.blob}\0${row.caller}`, Number(row.n)]));
-  const inOf = new Map<string, number>();
-  for (const row of calls) {
-    const key = `${row.repo}\0${lastName(row.callee)}`;
-    inOf.set(key, (inOf.get(key) ?? 0) + Number(row.n));
-  }
   const churnRepos = new Set(churnRuns.map((row) => row.repo));
   const churnOf = new Map(churn.map((row) => [`${row.repo}\0${row.path}`, row.commits]));
   const hitsOf = new Map(fnCoverage.map((row) => [`${row.repo}\0${row.path}\0${row.line}`, Number(row.hits)]));
-  const linesOf = new Map(fileCoverage.map((row) => [`${row.repo}\0${row.path}`, row.covered / row.lines]));
   const markerLines = new Map<string, number[]>();
   for (const row of markers) markerLines.set(row.blob, [...(markerLines.get(row.blob) ?? []), row.line]);
 
   const functions = symbols.map((s): FunctionIndexRow => {
     const file = `${s.repo}\0${s.path}`;
     const hits = hitsOf.get(`${file}\0${s.line}`);
-    const coverage = hits === undefined ? linesOf.get(file) : hits > 0 ? 1 : 0;
+    const coverage = hits === undefined ? undefined : Number(hits > 0);
     const churnValue = churnRepos.has(s.repo) ? (churnOf.get(file) ?? 0) : undefined;
     const cognitive = s.cognitive ?? 0;
     const later: Record<string, number> = {};
+    const callers = fanIn.get(s.repo);
+    const key = fanInKey(s.path, s.name);
+    if (callers !== undefined && !callers.unknown.has(key)) later["fan_in"] = callers.calls.get(key) ?? 0;
     if (s.tokens !== null) later["tokens"] = s.tokens;
     if (churnValue !== undefined) later["churn"] = churnValue;
     if (coverage !== undefined) later["coverage"] = coverage;
-    if (churnValue !== undefined) later["hotspot"] = cognitive * churnValue * (1 - (coverage ?? 0));
+    if (churnValue !== undefined && coverage !== undefined) later["hotspot"] = cognitive * churnValue * (1 - coverage);
     return {
       repo: s.repo,
       path: s.path,
@@ -371,14 +410,21 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
         depth: s.depth ?? 0,
         cognitive,
         fan_out: outOf.get(`${s.blob}\0${s.name}`) ?? 0,
-        fan_in: inOf.get(`${s.repo}\0${s.simple}`) ?? 0,
         unsafe_types: (markerLines.get(s.blob) ?? []).filter((line) => s.line <= line && line <= s.endLine).length,
         ...later,
       },
     };
   });
-  const modules = imports.map((row): ModuleIndexRow => ({ repo: row.repo, path: row.path, values: { imports: Number(row.n) } }));
-  return { version: DIMENSIONS_VERSION, functions, modules };
+  const importsOf = new Map(imports.map((row) => [`${row.repo}\0${row.path}`, Number(row.n)]));
+  const debtOf = new Map<string, number>();
+  for (const debt of await debtMarkers(q)) if (!debt.named) debtOf.set(`${debt.repo}\0${debt.path}`, (debtOf.get(`${debt.repo}\0${debt.path}`) ?? 0) + 1);
+  const modules = files.map(({ repo, path }): ModuleIndexRow => {
+    const count = importsOf.get(`${repo}\0${path}`);
+    return { repo, path, values: { ...(count === undefined ? {} : { imports: count }), debt_marker: debtOf.get(`${repo}\0${path}`) ?? 0 } };
+  });
+  const repos = (await pinAge(q)).repos.map((row): RepoIndexRow => ({ repo: row.repo, values: { pin_drift: row.days } }));
+  const pulls = (await pullAges(q)).map((pull): PullIndexRow => ({ repo: pull.repo, number: pull.number, values: { pr_age: pull.days } }));
+  return { version: DIMENSIONS_VERSION, functions, modules, repos, pulls };
 }
 
 /** The distribution of one dimension over the index. */
@@ -388,37 +434,61 @@ export interface DimensionSummary {
   readonly median: number;
   readonly p95: number;
   readonly max: number;
-  /** The place with the highest value: `repo:path:line`, or the empty text for no value. */
+  /** The place with the highest value: `repo:path:line`, `repo:path`, `repo` or `repo#number`. No value gives the empty text. */
   readonly top: string;
   /** True when the precision check passed the gate. */
   readonly counts: boolean;
 }
 
-/** This function tells if a dimension passed its precision check. */
-export function dimensionCounts(dimension: Dimension): boolean {
+/**
+ * This function tells if a dimension passed its precision check. A dimension with `parts` is a product of values that
+ * have a check, so it counts when each part counts. The parts come from `dimensions`.
+ */
+export function dimensionCounts(dimension: Dimension, dimensions: readonly Dimension[] = DIMENSIONS): boolean {
+  if (dimension.parts !== undefined) {
+    return dimension.parts.every((id) => {
+      const part = dimensions.find((d) => d.id === id);
+      return part !== undefined && dimensionCounts(part, dimensions);
+    });
+  }
   const precision = dimension.precision;
   if (precision === null || precision.checked === 0) return false;
   return wilson(precision.agree, precision.checked).low >= DIMENSION_PRECISION_GATE;
 }
 
+/** One row of the index of any scope, with the text of its place. */
+interface PlacedRow {
+  readonly place: string;
+  readonly values: Readonly<Record<string, number>>;
+}
+
+/** This function gives the rows of the index of each scope. */
+function rowsOfScopes(index: CodeIndex): Readonly<Record<DimensionScope, readonly PlacedRow[]>> {
+  return {
+    function: index.functions.map((row) => ({ place: `${row.repo}:${row.path}:${row.line}`, values: row.values })),
+    module: index.modules.map((row) => ({ place: `${row.repo}:${row.path}`, values: row.values })),
+    repository: index.repos.map((row) => ({ place: row.repo, values: row.values })),
+    "pull-request": index.pulls.map((row) => ({ place: `${row.repo}#${row.number}`, values: row.values })),
+  };
+}
+
 /** This function gives the distribution of each dimension of `dimensions` over the index. */
 export function dimensionSummaries(index: CodeIndex, dimensions: readonly Dimension[] = DIMENSIONS): DimensionSummary[] {
+  const rowsOf = rowsOfScopes(index);
   return dimensions.map((dimension): DimensionSummary => {
-    const rows: readonly { readonly repo: string; readonly path: string; readonly line?: number; readonly values: Readonly<Record<string, number>> }[] =
-      dimension.scope === "function" ? index.functions : index.modules;
     const values: number[] = [];
     let top = "";
     let max = Number.NEGATIVE_INFINITY;
-    for (const row of rows) {
+    for (const row of rowsOf[dimension.scope]) {
       const value = row.values[dimension.id];
       if (value === undefined) continue;
       values.push(value);
       if (value > max) {
         max = value;
-        top = row.line === undefined ? `${row.repo}:${row.path}` : `${row.repo}:${row.path}:${row.line}`;
+        top = row.place;
       }
     }
-    const counts = dimensionCounts(dimension);
+    const counts = dimensionCounts(dimension, dimensions);
     if (values.length === 0) return { id: dimension.id, count: 0, median: 0, p95: 0, max: 0, top, counts };
     return { id: dimension.id, count: values.length, median: quantile(values, 0.5), p95: quantile(values, 0.95), max, top, counts };
   });
@@ -443,7 +513,7 @@ export function dimensionsMarkdown(summaries: readonly DimensionSummary[], dimen
     }),
     "",
   ];
-  const gaps = dimensions.filter((d) => !dimensionCounts(d) && d.gap !== undefined);
+  const gaps = dimensions.filter((d) => !dimensionCounts(d, dimensions) && d.gap !== undefined);
   if (gaps.length > 0) {
     lines.push(
       "### The gaps",
@@ -457,8 +527,9 @@ export function dimensionsMarkdown(summaries: readonly DimensionSummary[], dimen
   return `${lines.join("\n")}\n`;
 }
 
-/** This function gives the precision of a dimension as text: "198 of 200", or "not checked". */
-function precisionText(d: Dimension): string {
+/** This function gives the precision of a dimension as text: "198 of 200", "from its parts" or "not checked". */
+function precisionText(d: Pick<Dimension, "parts" | "precision">): string {
+  if (d.parts !== undefined) return "from its parts";
   return d.precision === null ? "not checked" : `${d.precision.agree} of ${d.precision.checked}`;
 }
 
@@ -483,7 +554,7 @@ export function dimensionCatalog(summaries: readonly DimensionSummary[], dimensi
     gate: DIMENSION_PRECISION_GATE,
     dimensions: dimensions.map((d) => {
       const summary = byId.get(d.id);
-      return { ...d, counts: dimensionCounts(d), summary: summary ?? null };
+      return { ...d, counts: dimensionCounts(d, dimensions), summary: summary ?? null };
     }),
   };
 }

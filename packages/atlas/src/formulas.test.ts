@@ -105,7 +105,7 @@ const row = (repo: string, path: string, line: number, text: string, arith: numb
 });
 
 describe("formulaClasses", () => {
-  const long = "(* call( G:Math.sqrt V ) call( G:Math.cos V ) )";
+  const long = "(* call( G:Math.sqrt call( G:Math.log V ) ) call( G:Math.cos V ) )";
   const part = "call( G:Math.sqrt (* V N:2 ) )";
 
   it("keeps a skeleton in 2 repositories or more with 3 operators or more, the highest score first", () => {
@@ -185,6 +185,9 @@ describe("formulaPrecision", () => {
     expect(better.copy).toEqual(first.copy);
     expect([better.home.right, better.home.decision, better.tokensPerRightMove]).toEqual([14, "keep", 100]);
     expect(formulaPrecision(verdicts(0, 0, 30)).home.decision).toBe("open");
+    // The verdicts on the homes of an old version do not test the homes of a new version
+    const next = formulaPrecision([...verdicts(7, 17, 6), { ...verdict("right"), version: "formulas/2" }], 0, "formulas/2");
+    expect([next.home.right, next.home.judged, next.copy.judged]).toEqual([1, 1, 31]);
     const markdown = formulasMarkdown({ version: "formulas/1", classes: [], recall: [], precision: first, generic: 0 });
     expect(markdown).toContain("| A real copy | 24 of 30 | 0.800 | [0.627, 0.905] | 0.5 | keep |");
     expect(markdown).toContain("| The right home, among the real copies | 7 of 24 | 0.292 |");

@@ -248,6 +248,7 @@ describe("the query set", () => {
     expect(lines.slice(0, first).every((d) => d.counts)).toBe(true);
     expect(lines.slice(first).every((d) => !d.counts && d.gap !== null)).toBe(true);
     expect(lines.find((d) => d.id === "length")).toMatchObject({ precision: "200 of 200", median: 4, p95: 9.25, gap: null });
-    expect(lines.find((d) => d.id === "hotspot")).toMatchObject({ precision: "not checked", median: null, gap: { item: "CA27" } });
+    expect(lines.find((d) => d.id === "hotspot")).toMatchObject({ precision: "from its parts", counts: true, median: null, gap: null });
+    expect(lines.find((d) => d.id === "nodes")).toMatchObject({ precision: "not checked", counts: false });
   });
 });

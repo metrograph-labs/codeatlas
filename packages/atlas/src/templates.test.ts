@@ -21,6 +21,7 @@ import {
   templateVersionsOfRepo,
   workflowForm,
 } from "./templates.ts";
+import { tenetExport } from "./tenets.ts";
 import { GitRepos } from "./testing/git-repo.ts";
 
 const STAMP = `import { join } from "node:path";
@@ -313,6 +314,10 @@ describe("pinFreshness", () => {
     expect([early.p90, early.pass, early.over]).toEqual([3, true, []]);
     expect((await pinAge(q, { limit: 5 })).pass).toBe(true);
     expect(await pinAge(q, { template: "none" })).toMatchObject({ repos: [], p50: null, p90: null, pass: false });
+    // The tenet check of the pins: a pin with no known age is unread, not a pass
+    const check = (await tenetExport(q)).checks.find((c) => c.id === "pin-drift");
+    expect(check?.repos.map((row) => [row.repo, row.numerator, row.denominator])).toEqual([["bumped", 1, 1], ["other", 0, 1], ["stale", 0, 1]]);
+    expect(check?.unread.map((row) => row.repo)).toEqual(["unknown"]);
     const markdown = driftMarkdown(await pinFreshness(q), await stampFreshness(q), await pinLag(q), age);
     expect(markdown).toContain("- Pin age, the measure of the gate: p50 **5 days**, p90 **5 days** over 3 repositories. The gate is p90 at most 3 days: **fail**.");
     expect(markdown).toContain("- Age not known: `unknown`.");

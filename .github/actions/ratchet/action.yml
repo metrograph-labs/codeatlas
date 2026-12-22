@@ -1,0 +1,62 @@
+name: ratchet
+description: >-
+  Compares the functions of a pull request with its merge base. A new function over a limit fails the step, and so does
+  a rise of the total excess of the repository. The step needs Node.js 24 or later and a checkout with the parents of its commit
+  (fetch-depth 2). With the input coverage, it needs the full history (fetch-depth 0).
+# The atlas is not on npm, so the action installs it from its own commit. A repository pins the action to a commit:
+#   uses: metrograph-labs/codeatlas/.github/actions/ratchet@<commit>
+inputs:
+  base:
+    description: >-
+      The commit or branch that the change goes into. The default is the commit before the change: the first parent of a push
+      or of the merge commit of a pull request.
+    default: ""
+  mode:
+    description: The mode fail (the default) or warn. With warn, a broken rule gives warnings and the step passes.
+    default: fail
+  coverage:
+    description: >-
+      The folder with the coverage report of the base (coverage-final.json). With it, a hotspot cannot get more complex.
+      The default is empty: that rule does not run.
+    default: ""
+outputs:
+  verdict:
+    description: The verdict pass, fail or no-read. It is empty when git did not give the two commits.
+    value: ${{ steps.ratchet.outputs.verdict }}
+runs:
+  using: composite
+  steps:
+    - id: atlas
+      name: Find the folder of the atlas
+      shell: bash
+      run: echo "root=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)" >> "$GITHUB_OUTPUT"
+    # The scripts of the packages do not run: the parser comes as a binary package
+    - uses: mark1russell7/template/.github/actions/pnpm-install@e925b4eafad204447aa33c6073a737e81e16be57 # main
+      with:
+        args: --frozen-lockfile --ignore-scripts --filter @mark1russell7/codeatlas...
+        working-directory: ${{ steps.atlas.outputs.root }}
+    - id: ratchet
+      name: Ratchet of the functions
+      shell: bash
+      env:
+        ATLAS: ${{ steps.atlas.outputs.root }}
+        BASE: ${{ inputs.base }}
+        MODE: ${{ inputs.mode }}
+        COVERAGE: ${{ inputs.coverage }}
+      run: |
+        # The shell of an action stops at the first error. The summary comes after a fail too
+        set +e -uo pipefail
+        case "$MODE" in
+          fail) set -- ;;
+          warn) set -- --warn ;;
+          *) echo "::error::The input mode is fail or warn, not $MODE."; exit 2 ;;
+        esac
+        if [ -n "$BASE" ]; then set -- "$@" --base "$BASE"; fi
+        if [ -n "$COVERAGE" ]; then set -- "$@" --coverage "$COVERAGE"; fi
+        node "$ATLAS/packages/atlas/src/cli.ts" ratchet --root "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/ratchet.json" --markdown "$RUNNER_TEMP/ratchet.md" "$@"
+        status=$?
+        if [ -f "$RUNNER_TEMP/ratchet.md" ]; then
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/ratchet.md"
+          node -p '"verdict=" + JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).verdict' "$RUNNER_TEMP/ratchet.json" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$status"

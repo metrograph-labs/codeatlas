@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { calleeNamesOf, checkIndex, checkOf, commitsOfPath, importsOf, matchFunction, precisionMarkdown, referenceOf, tokenLinesOf, type CodeIndexFile } from "./index.ts";
+import { checkIndex, checkOf, commitsOfPath, importsOf, matchFunction, precisionMarkdown, referenceOf, tokenLinesOf, type CodeIndexFile } from "./index.ts";
 
 const folders: string[] = [];
 afterAll(() => {
@@ -59,7 +59,6 @@ describe("referenceOf", () => {
     // s.save, this.m, Map, xs[].toFixed, s.load, require and f: the call g belongs to the arrow function
     expect(matchFunction(file.functions, 1, 6)?.fanOut).toBe(7);
     expect(matchFunction(file.functions, 2, 2)?.fanOut).toBe(1);
-    expect(calleeNamesOf(calls, "src/run.ts")).toEqual(["g", "save", "save", "m", "Map", "toFixed", "load", "require", "f"]);
   });
 
   it("gives the message of the parser for a file that it cannot read", () => {
@@ -139,8 +138,8 @@ describe("checkIndex", () => {
     expect(by.get("tokens")).toMatchObject({ agree: 2, checked: 3, unmatched: 1, misses: [{ place: "r:src/load.ts:17", atlas: 14, reference: 15 }] });
     expect(by.get("churn")).toMatchObject({ agree: 2, checked: 3, unmatched: 1 });
     expect(by.get("fan_out")).toMatchObject({ agree: 3, checked: 3, unmatched: 1 });
-    // The call text.trim() is the one call of trim in the repository. gone has no value in the index.
-    expect(by.get("fan_in")).toMatchObject({ agree: 2, checked: 3, unmatched: 1, misses: [{ place: "r:src/load.ts:17", atlas: 5, reference: 0 }] });
+    // No two functions of the index share a name (`declarations.test.ts` has the check of the fan-in)
+    expect(by.get("fan_in")).toMatchObject({ checked: 0, counts: false });
     expect(by.get("imports")).toMatchObject({ agree: 1, checked: 1 });
     // The same seed draws the same sample
     expect(checkIndex(index, { reposDir, seed: "test", at: "x" }).checks).toEqual(checkIndex(index, { reposDir, seed: "test", at: "y" }).checks);

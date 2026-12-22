@@ -1,7 +1,8 @@
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { SpanStatusCode } from "@opentelemetry/api";
+import { SpanStatusCode, context } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import type { CommandResult } from "@procedures/shell/command";
 import fc from "fast-check";
@@ -118,6 +119,8 @@ describe("the telemetry of a call", () => {
   it("has one span with the count of its tries, and a metric point for each outcome", async () => {
     const capture = captureTelemetry();
     capture.register();
+    // The capture registers no context manager, and the logger reads the span from the active context
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
     try {
       await gh(["repo", "list", "o"], scripted([failed(GATEWAY), ok("x")]).options);
       await errorOf(gh(["api", "x"], scripted([failed(NOT_FOUND)]).options));
@@ -126,11 +129,16 @@ describe("the telemetry of a call", () => {
         ["gh repo list", 2, undefined, SpanStatusCode.UNSET],
         ["gh api", 1, "404", SpanStatusCode.ERROR],
       ]);
+      // A try that starts again is a record of the logger in the trace of its call. A final failure is only on the span
+      const records = await capture.logRecords();
+      expect(records.map((r) => [r.instrumentationScope.name, r.severityText, r.attributes["codeatlas.gh.command"], r.attributes["codeatlas.gh.try"], r.attributes["error.type"]])).toEqual([["@mark1russell7/codeatlas", "WARN", "gh repo list", 1, "504"]]);
+      expect(records[0]?.spanContext?.traceId).toBe(spans[0]?.spanContext().traceId);
       const points = await capture.metricPoints();
       const outcomes = (name: string) => points.filter((p) => p.name === name).map((p) => `${p.attributes["codeatlas.gh.command"]} ${p.attributes["codeatlas.gh.outcome"]}`);
       expect(new Set(outcomes(GH_TRIES_METRIC))).toEqual(new Set(["gh repo list transient", "gh repo list ok", "gh api failed"]));
       expect(new Set(outcomes(GH_DURATION_METRIC))).toEqual(new Set(["gh repo list ok", "gh api failed"]));
     } finally {
+      context.disable();
       await capture.shutdown();
     }
   });
