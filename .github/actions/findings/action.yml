@@ -1,0 +1,61 @@
+name: findings
+description: >-
+  Brings the issues of a repository in step with its findings of the atlas. The step scans the checkout, so it needs no catalog.
+  With the default input apply (false), it only shows the steps. It needs Node.js 24 or later, and a job with the permission issues: write.
+# The atlas is not on npm, so the action installs it from its own commit. A repository pins the action to a commit:
+#   uses: metrograph-labs/codeatlas/.github/actions/findings@<commit>
+inputs:
+  apply:
+    description: The value true writes the issues. The step then stops on each branch that is not the default branch.
+    default: "false"
+  limit:
+    description: The most new issues of one run.
+    default: "1"
+  token:
+    description: The token that reads and writes the issues of this repository.
+    default: ${{ github.token }}
+outputs:
+  created:
+    description: The addresses of the new issues, separated by spaces.
+    value: ${{ steps.issues.outputs.created }}
+runs:
+  using: composite
+  steps:
+    # The findings of a branch are not the findings of the repository
+    - name: Check the inputs
+      shell: bash
+      env:
+        APPLY: ${{ inputs.apply }}
+        MAIN: ${{ format('refs/heads/{0}', github.event.repository.default_branch) }}
+      run: |
+        case "$APPLY" in
+          false) ;;
+          true) if [ "$GITHUB_REF" != "$MAIN" ]; then echo "::error::The issues follow $MAIN, not $GITHUB_REF."; exit 2; fi ;;
+          *) echo "::error::The input apply is true or false, not $APPLY."; exit 2 ;;
+        esac
+    - id: atlas
+      name: Find the folder of the atlas
+      shell: bash
+      run: echo "root=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)" >> "$GITHUB_OUTPUT"
+    # The scripts of the packages do not run: the parser comes as a binary package
+    - uses: mark1russell7/template/.github/actions/pnpm-install@e925b4eafad204447aa33c6073a737e81e16be57 # main
+      with:
+        args: --frozen-lockfile --ignore-scripts --filter @mark1russell7/codeatlas...
+        working-directory: ${{ steps.atlas.outputs.root }}
+    - id: issues
+      name: Issues of the findings
+      shell: bash
+      env:
+        ATLAS: ${{ steps.atlas.outputs.root }}
+        APPLY: ${{ inputs.apply }}
+        LIMIT: ${{ inputs.limit }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set +e -uo pipefail
+        set --
+        if [ "$APPLY" = true ]; then set -- --apply; fi
+        node "$ATLAS/packages/atlas/src/cli.ts" issues --root "$GITHUB_WORKSPACE" --repo "$GITHUB_REPOSITORY" --limit "$LIMIT" --markdown "$RUNNER_TEMP/issues.md" "$@" > "$RUNNER_TEMP/issues.json"
+        status=$?
+        if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/issues.json"; exit "$status"; fi
+        tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/issues.md"
+        node -p '"created=" + JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).created.join(" ")' "$RUNNER_TEMP/issues.json" >> "$GITHUB_OUTPUT"

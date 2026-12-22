@@ -3,4 +3,6 @@
  * an independent tool, on a seeded sample of the function index.
  */
 export * from "./check.ts";
+export * from "./declarations.ts";
 export * from "./reference.ts";
+export * from "./rerun.ts";

@@ -5,13 +5,13 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { random } from "@mark1russell7/rigor-generators";
+import { random, type Random } from "@mark1russell7/rigor-generators";
 import { wilson } from "@mark1russell7/rigor-statistics";
-import { gitFiles, isSource, MAX_BYTES } from "@mark1russell7/codeatlas";
-import { calleeNamesOf, importsOf, matchFunction, referenceOf, tokenLinesOf, type ReferenceFile, type ReferenceFunction } from "./reference.ts";
+import { declaredCallsOf, type DeclaredFunction } from "./declarations.ts";
+import { importsOf, matchFunction, referenceOf, tokenLinesOf, type ReferenceFile, type ReferenceFunction } from "./reference.ts";
 
 /** The version of the checks. A new check or a new reference tool gives a new version. */
-export const PRECISION_VERSION: string = "precision/3";
+export const PRECISION_VERSION: string = "precision/4";
 
 /** A dimension counts when the Wilson lower bound of its agreement is this value or more. */
 export const PRECISION_GATE: number = 0.9;
@@ -112,26 +112,6 @@ const FUNCTION_CHECKS: readonly { readonly dimension: string; readonly method: s
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
-/**
- * This function counts the calls of each last name of a callee in the files of a repository that the scan reads.
- * The TypeScript compiler parses each file.
- */
-export function callCountsOf(root: string): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const path of gitFiles(root).filter(isSource)) {
-    let text: string;
-    try {
-      const bytes = readFileSync(join(root, path));
-      if (bytes.length > MAX_BYTES) continue;
-      text = bytes.toString("utf8");
-    } catch {
-      continue;
-    }
-    for (const name of calleeNamesOf(text, path)) counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  return counts;
-}
-
 const CHECKED_EXTENSIONS = /\.(?:[cm]?[jt]sx?)$/;
 
 /** This function gives the commits of the window of `days` that ends at `until` and changed `path`, from a log of the path only. */
@@ -142,6 +122,37 @@ export function commitsOfPath(root: string, path: string, until: string, days: n
     stdio: ["ignore", "pipe", "ignore"],
   });
   return out.split("\n").filter((line) => line.trim() !== "").length;
+}
+
+/**
+ * This function gives the functions whose name another function of the same repository has. Only such a name shows the
+ * error of a count by name, so the sample of the fan-in comes from them. A name that no call can write is not in the list.
+ */
+export function sharedNames(functions: readonly IndexFunction[]): IndexFunction[] {
+  const keyOf = (f: IndexFunction): string => `${f.repo}\0${f.simple ?? ""}`;
+  const counts = new Map<string, number>();
+  for (const f of functions) counts.set(keyOf(f), (counts.get(keyOf(f)) ?? 0) + 1);
+  return functions.filter((f) => f.simple !== undefined && IDENTIFIER.test(f.simple) && (counts.get(keyOf(f)) ?? 0) > 1);
+}
+
+/** The inputs of the check of the fan-in. The compiler reads each repository of the sample one time. */
+function fanInInputs(shared: readonly IndexFunction[], rng: Random, size: number, reposDir: string): CheckInput[] {
+  const valued = shared.filter((f) => f.values["fan_in"] !== undefined);
+  const byRepo = Map.groupBy(rng.sample(valued, Math.min(size, valued.length)), (f) => f.repo);
+  return [...byRepo].flatMap(([repo, functions]) => {
+    const wanted = functions.map((f) => ({ path: f.path, simple: f.simple ?? "", line: f.line, endLine: f.endLine }));
+    const references = referencesOf(join(reposDir, repo), wanted);
+    return functions.map((f, i): CheckInput => ({ place: `${f.repo}:${f.path}:${f.line}`, atlas: f.values["fan_in"], reference: references[i] }));
+  });
+}
+
+/** The reference values of the functions of one clone. A folder that is not a clone gives no value. */
+function referencesOf(root: string, wanted: readonly DeclaredFunction[]): readonly (number | undefined)[] {
+  try {
+    return declaredCallsOf(root, wanted);
+  } catch {
+    return [];
+  }
 }
 
 /** The inputs of the checks that do not come from the index. */
@@ -221,29 +232,11 @@ export function checkIndex(index: CodeIndexFile, options: CheckOptions): Precisi
   }
   checks.push(checkOf("churn", "git log of each file alone", churnInputs));
 
-  // The fan-in: the calls of the name of the function in each file of its repository, from the TypeScript compiler.
-  // Only a function with a name that a call can write is in this sample.
-  const named = population.filter((f) => f.simple !== undefined && IDENTIFIER.test(f.simple));
-  const fanInSample = rng.fork("fan-in").sample(named, Math.min(size, named.length));
-  const repoCounts = new Map<string, Map<string, number> | undefined>();
-  const fanInInputs = fanInSample.map((f): CheckInput => {
-    if (!repoCounts.has(f.repo)) {
-      try {
-        repoCounts.set(f.repo, callCountsOf(join(options.reposDir, f.repo)));
-      } catch {
-        repoCounts.set(f.repo, undefined);
-      }
-    }
-    const counts = repoCounts.get(f.repo);
-    return { place: place(f), atlas: f.values["fan_in"], reference: counts === undefined ? undefined : (counts.get(f.simple ?? "") ?? 0) };
-  });
-  checks.push(checkOf("fan_in", "the calls of the name in each file of the repository, from the TypeScript compiler", fanInInputs));
+  checks.push(checkOf("fan_in", "the declaration of the callee of each call, from the TypeScript compiler", fanInInputs(sharedNames(population), rng.fork("fan-in"), size, options.reposDir)));
 
   // The module coupling: the imports of the TypeScript compiler
-  const modules = rng.fork("modules").sample(
-    index.modules.filter((m) => CHECKED_EXTENSIONS.test(m.path)),
-    Math.min(size, index.modules.length),
-  );
+  const importers = index.modules.filter((m) => CHECKED_EXTENSIONS.test(m.path) && m.values["imports"] !== undefined);
+  const modules = rng.fork("modules").sample(importers, Math.min(size, importers.length));
   const importInputs = modules.map((m): CheckInput => {
     let reference: number | undefined;
     try {

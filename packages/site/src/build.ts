@@ -13,6 +13,7 @@ import { type DataStamps, type PageStamp, renderDataStamp } from "@mark1russell7
 import { transformSync } from "@swc/core";
 import type { Atlas } from "@mark1russell7/codeatlas";
 import { escapeAttribute as escapeHtml } from "@mark1russell7/text";
+import { createPrinter } from "@mark1russell7/text/print";
 
 export interface SiteArgs {
   readonly atlas: string;
@@ -206,10 +207,13 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--in
 @media (max-width:560px){.kpi-value{font-size:24px}section{padding:14px}.bar-row{grid-template-columns:minmax(80px,110px) 1fr auto}}
 `;
 
+/** The printer of the status line and the errors, on the standard error. */
+const notes = createPrinter({ out: process.stderr });
+
 function main(argv: readonly string[]): number {
   const args = parseSiteArgs(argv);
   if ("error" in args) {
-    console.error(args.error);
+    notes.line(args.error);
     return 2;
   }
   const atlas = readAtlas(readFileSync(args.atlas, "utf8"));
@@ -222,7 +226,7 @@ function main(argv: readonly string[]): number {
   if (stamps !== undefined) writeFileSync(join(args.out, "data-stamps.json"), `${JSON.stringify(stamps, null, 2)}\n`);
   copyFileSync(args.atlas, join(args.out, "data", "atlas.json"));
   if (args.markdown !== undefined) copyFileSync(args.markdown, join(args.out, "data", "atlas.md"));
-  console.error(`site: ${args.out} (${atlas.totals.repos} repositories, ${atlas.classes.length} classes)`);
+  notes.line(`site: ${args.out} (${atlas.totals.repos} repositories, ${atlas.classes.length} classes)`);
   return 0;
 }
 

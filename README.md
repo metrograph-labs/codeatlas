@@ -11,7 +11,8 @@ codeatlas finds the code that many repositories write again and again. It writes
 - **Corpus.** For each repository, the corpus counts the files, the lines and the bytes of each kind of file. Examples of kinds are source, tests, lockfiles and prose. The corpus is the base of each cost estimate.
 - **Facts (Layer 1a).** For each git blob, the scan gives the symbols, the imports, the exports, the call sites and the debt markers. It also gives three clone hashes of each function: exact, renamed and shape. It also gives the global names of each file, as `fetch`, each with its use: `new`, `call`, `typeof` or `read`. A member of `globalThis`, `window`, `self` or `global` is also a use of its name, so `const WS = globalThis.WebSocket` gives `WebSocket`. The scan also follows an alias, as `var root = self || window`. The key of the facts is the blob id, so a rescan with `--cache` parses only new blobs. [docs/SCHEMA.md](docs/SCHEMA.md) gives the schema.
 - **Formula skeletons.** For each arithmetic expression inside a function, the scan keeps its skeleton. Each operand is one token. The operators, the numbers and the members of `Math` stay. One skeleton with 3 or more arithmetic operators in two or more repositories is a lead for the owners, not a move. A stop list removes the generic forms, as a percent change.
-- **Dimensions.** The dimension catalog `DIMENSIONS` gives each attribute that the atlas measures: its definition, its extractor, its unit and its measured precision. The command `dimensions` gives the value of each dimension for each function and each file. A dimension counts only after a check of its precision. The package `precision` compares the values with ESLint, SonarJS, git and the TypeScript compiler. The hotspot is the cognitive complexity times the churn times the part with no test.
+- **Dimensions.** The dimension catalog `DIMENSIONS` gives each attribute that the atlas measures: its definition, its extractor, its unit and its measured precision. The command `dimensions` gives the value of each dimension for each function, file, repository and open pull request. A dimension counts only after a check of its precision. The package `precision` compares the values with ESLint, SonarJS, git and the TypeScript compiler. With `--coverage` it runs the tests of a sample again, with a probe in each function. The hotspot is the cognitive complexity times the churn times the part with no test.
+- **Tenet checks.** The command `tenets` counts the units of each repository that pass a quality rule, and the units that apply. The rules are for debt markers, the age of the template pin, the coverage in CI and the age of open pull requests. A failed read is not a pass. [docs/SCHEMA.md](docs/SCHEMA.md#tenet-checks) gives the format.
 - **API kinds.** The command `api-kinds` counts the public API of each home package by kind: functions, classes, interfaces, types and variables. The source is the committed API report of each package. The command gives the share of each kind and each area that has a procedure, from the manifests of the generated wraps.
 - **Catalog.** The command `catalog` writes the facts into one SQLite database, through `node:sqlite`. The workflow `Catalog` builds it each week over the public repositories, and keeps it as the cache of the next run.
 - **Topics.** The words of the names and the paths put each class into an area of the shared rigor libraries. The areas are generators, statistics, gates, test generation, chaos and load, and measures.
@@ -29,12 +30,18 @@ node packages/atlas/src/cli.ts trend --db catalog.sqlite [--previous trend.json]
 node packages/atlas/src/cli.ts previous-trend --owners --repo codeatlas --out trend.json
 node packages/atlas/src/cli.ts queries --db catalog.sqlite --out queries.json
 node packages/atlas/src/cli.ts dimensions --db catalog.sqlite --out dimensions.json --markdown dimensions.md
+node packages/atlas/src/cli.ts pulls --db catalog.sqlite --owners
+node packages/atlas/src/cli.ts tenets --db catalog.sqlite --out tenets.json --markdown tenets.md
 node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder> --db catalog.sqlite --markdown precision.md
+node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder with the installed and built clones> --coverage [--packages 12] --markdown coverage-precision.md
 node packages/atlas/src/cli.ts formulas --db catalog.sqlite --finds labels/finds-1.jsonl --verdicts labels/formulas-1.jsonl --markdown formulas.md
+node packages/atlas/src/cli.ts fan-out --db catalog.sqlite --prompt purpose-home/1 --model <id> --budget <tokens> --judged labels/pilot-1.jsonl,labels/subset-1.jsonl --markdown plan.md
 node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --markdown facts.md [--cache <facts.jsonl>] [--files sources|published]
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
 node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kinds.md
+node packages/atlas/src/cli.ts issues (--db catalog.sqlite | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
+node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
@@ -56,6 +63,81 @@ The atlas reads each owner of `packages/atlas/src/owners.ts`: `mark1russell7` an
 
 The command `previous-trend` reads the trend of the last deploy. It reads the Pages site of each owner, the current owner first. When each site gives 404, it reads the Pages artifact of the last deploy. Its exit code is 3 only for a repository with no deploy.
 
+## The findings as issues
+
+The command `issues` prints the steps that bring the issues of a repository in step with its findings. It writes on GitHub only with `--apply`. The first kind of finding is a function with a cognitive complexity over 15.
+
+- A finding has one issue. Its key is the kind, the path and the name, so an edit does not make a second issue. A rename or a move of the function closes the issue and makes a new one.
+- A run makes one new issue at most, for the most complex function. The option `--limit` changes this.
+- The issue gets a new text when the value changes. It closes when the finding is gone, and it opens again when the finding comes back.
+- The owner gives a verdict with the label `atlas:fix`, `atlas:fine` or `atlas:wrong`. A finding with the verdict fine or wrong closes, and it does not come back.
+- An issue that a person closed stays closed. An issue with no mark of the atlas does not change.
+- The output has the precision of each kind of finding: the verdicts fix and fine count as right.
+- With no snapshot of the repository in the catalog, the command stops, and no issue closes.
+- An issue of a file that did not parse stays open, because no read is not a fix.
+
+With `--root`, the command scans one clean checkout and needs no catalog. Thus a repository keeps its own issues in step in its own CI. It uses its own token, and no personal token. The action `metrograph-labs/codeatlas/.github/actions/findings` does this. Without `apply: "true"`, it only shows the steps in the summary of the job. With it, the step stops on each branch that is not the default branch.
+
+```yaml
+name: Findings
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions: {}
+concurrency: findings
+jobs:
+  findings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@<commit>
+        with:
+          persist-credentials: false
+      - uses: mark1russell7/template/.github/actions/setup-pnpm@<commit>
+      - uses: actions/setup-node@<commit>
+        with:
+          node-version: "26"
+      - uses: metrograph-labs/codeatlas/.github/actions/findings@<commit>
+        with:
+          apply: "true"
+```
+
+## The ratchet of the functions
+
+The command `ratchet` compares the functions of a change with the merge base. It has three rules:
+
+- A new function is at most at each limit.
+- The total excess of the repository does not rise. The excess of a function is its value over the limit, or 0.
+- A hotspot does not get more complex. This rule needs the coverage report of the base (`--coverage <folder>`).
+
+| Dimension | Limit | Source of the limit |
+| --- | --- | --- |
+| Cognitive complexity | 15 | The default of the SonarJS rule `cognitive-complexity` |
+| Cyclomatic complexity | 20 | The default of the ESLint rule `complexity` |
+| Nesting depth | 4 | The default of the ESLint rule `max-depth` |
+
+A hotspot is a function whose cognitive complexity times its commits of the last 90 days is over 60, with no test that reaches it. The number 60 is the limit of the complexity (15) times 4 commits. With no coverage report, the rule does not run, and the summary tells it.
+
+An earlier function over a limit does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name.
+
+An unchanged file has the same excess before and after. Thus the check reads only the changed files, and it needs no stored baseline.
+
+To keep a function over a limit, write it with its reason in the root `package.json`. The ratchet then does not count this function:
+
+```json
+{ "ratchet": { "allow": [{ "function": "src/table.ts#rowOf", "reason": "One case for each kind of row" }] } }
+```
+
+With no option `--base`, the ratchet finds the commit before the change. In CI, this is the first parent of a push or of the merge commit of a pull request. On a computer, it is the main branch of `origin`.
+
+The script `lint` of this repository starts the ratchet. The shared CI has a step for that script, so a broken rule fails the check `CI OK`. The ruleset of `main` needs that check. The workflow `ratchet.yml` adds the summary table, and it can add the rule of the hotspots.
+
+The exit code is 1 for a broken rule, and 2 when git or the parser gives no read. In CI, a repository uses the action `metrograph-labs/codeatlas/.github/actions/ratchet`. Its input `mode: warn` gives warnings and no fail. Its input `coverage` is the folder with the coverage report of the base.
+
 ## Tools for agents
 
 An agent can ask the catalog in place of reading the code again. The tools read the catalog and change nothing, except `atlas.rescan`.
@@ -67,11 +149,15 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.copies` | The copies of one function at one clone level. |
 | `atlas.near` | The near copies of one function: the functions that differ from it by some statements. |
 | `atlas.nearPairs` | The pairs of near copies in all repositories, the most common code first. |
+| `atlas.fanOut` | The next model judgments under a budget of tokens. It starts no model. |
 | `atlas.homes` | The functions outside their homes of the map of homes. |
 | `atlas.importers` | Each import of a specifier. |
+| `atlas.findings` | The functions of one repository that are over the limit, the most complex first. |
+| `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
+| `atlas.tenets` | The tenet checks: the units that pass and the units that apply, of each repository. |
 | `atlas.rescan` | A new scan of one repository of the catalog from a local clone. Only new blobs are parsed. |
 
-Each catalog run of CI keeps its catalog for 14 days as the artifact `catalog`. Download it, then serve the tools or call one:
+Each catalog run of CI keeps the export of the tenet checks for 14 days as the artifact `tenets`. It keeps its catalog for 14 days as the artifact `catalog`. Download it, then serve the tools or call one:
 
 ```sh
 gh run download --repo metrograph-labs/codeatlas --name catalog --dir .

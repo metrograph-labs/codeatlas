@@ -5,12 +5,16 @@
  *
  * Each call has one span and each try counts in one metric. With no SDK, the calls of the OpenTelemetry API do nothing.
  */
-import { SpanKind, SpanStatusCode, metrics, trace, type Attributes } from "@opentelemetry/api";
+import { SpanKind, SpanStatusCode, context, metrics, trace, type Attributes } from "@opentelemetry/api";
+import { diagnostics } from "@mark1russell7/otel-ts/log";
 import { runCommand, type CommandResult } from "@procedures/shell/command";
 import { retry, type Clock } from "@mark1russell7/service";
+import { notes } from "./print.ts";
 
 /** The name of the instrumentation scope of the atlas. */
 export const ATLAS_SCOPE: string = "@mark1russell7/codeatlas";
+
+const diagnostic = diagnostics(ATLAS_SCOPE);
 
 /** The most tries of one call, the first try included. */
 export const GH_TRIES: number = 4;
@@ -80,7 +84,7 @@ export interface GhOptions {
   readonly random?: (() => number) | undefined;
   /** This function starts the program one time. The default starts `gh` with no shell. */
   readonly run?: ((args: readonly string[], timeoutMs: number) => Promise<CommandResult>) | undefined;
-  /** This function gets one line for each try that failed and starts again. */
+  /** This function gets one line for each try that failed and starts again. The default writes it to the standard error. */
   readonly log?: ((line: string) => void) | undefined;
 }
 
@@ -107,7 +111,7 @@ export async function gh(args: readonly string[], options: GhOptions = {}): Prom
   const command = ghCommand(args);
   const timeoutMs = options.timeoutMs ?? GH_TIMEOUT_MS;
   const run = options.run ?? start;
-  const log = options.log ?? console.error;
+  const log = options.log ?? notes.line;
   const meter = metrics.getMeter(ATLAS_SCOPE);
   const tries = meter.createCounter(GH_TRIES_METRIC, { unit: "{try}", description: "The tries of the calls of the GitHub CLI." });
   const duration = meter.createHistogram(GH_DURATION_METRIC, { unit: "s", description: "The duration of a call of the GitHub CLI with all its tries." });
@@ -127,7 +131,15 @@ export async function gh(args: readonly string[], options: GhOptions = {}): Prom
       const fault: GhFault = result.timedOut === true ? { status: null, transient: true } : result.truncated === undefined ? ghFault(reason) : { status: null, transient: false };
       const error = new GhError(command, reason, fault);
       tries.add(1, { "codeatlas.gh.command": command, "codeatlas.gh.outcome": error.transient ? "transient" : "failed" });
-      if (error.transient && attempt < GH_TRIES) log(`${error.message}. Try ${attempt} of ${GH_TRIES} failed, so the call starts again.`);
+      if (error.transient && attempt < GH_TRIES) {
+        const line = `${error.message}. Try ${attempt} of ${GH_TRIES} failed, so the call starts again.`;
+        // The record takes its trace from the active context. An SDK with a context manager gives the link to the span.
+        // The line is for the person who reads the output of the command.
+        context.with(trace.setSpan(context.active(), span), () => {
+          diagnostic.warn(line, { ...attributes, "codeatlas.gh.try": attempt, "error.type": error.status === null ? "transient" : String(error.status) });
+        });
+        log(line);
+      }
       throw error;
     };
     try {

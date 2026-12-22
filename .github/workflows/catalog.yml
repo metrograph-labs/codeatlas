@@ -57,6 +57,8 @@ jobs:
       contents: read
       # The coverage step reads the CI artifacts of the public repositories
       actions: read
+      # The pulls step reads the open pull requests of the public repositories
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,6 +124,17 @@ jobs:
           set -euo pipefail
           node packages/atlas/src/cli.ts coverage --db "$RUNNER_TEMP/catalog.sqlite" --owners --dir "$RUNNER_TEMP/coverage" --markdown "$RUNNER_TEMP/coverage.md"
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/coverage.md"
+      # The open pull requests of each repository, for their age. A failed read is a warning, and the export names it
+      - name: Open pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/atlas/src/cli.ts pulls --db "$RUNNER_TEMP/catalog.sqlite" --owners
+      # The tenet checks: the units that pass and the units that apply, of each check and each repository (CA29)
+      - name: Tenet checks
+        run: |
+          set -euo pipefail
+          node packages/atlas/src/cli.ts tenets --db "$RUNNER_TEMP/catalog.sqlite" --out "$RUNNER_TEMP/tenets.json" --markdown "$RUNNER_TEMP/tenets.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/tenets.md"
       # Two roadmap items in two repositories that plan the same thing (CA5)
       - name: Planned duplication
         run: |
@@ -162,6 +175,13 @@ jobs:
             ${{ runner.temp }}/dimensions.json
             ${{ runner.temp }}/precision.json
             ${{ runner.temp }}/drift.json
+          retention-days: 14
+          if-no-files-found: error
+      # The export alone is a small artifact, so a reader does not download the catalog
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tenets
+          path: ${{ runner.temp }}/tenets.json
           retention-days: 14
           if-no-files-found: error
       # The gate of the pin age: the p90 of the repositories is at most 3 days. It runs after the save of the catalog,

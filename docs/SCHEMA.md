@@ -126,6 +126,7 @@ A declaration of a file: a function, a method, a class, a variable, a type, an i
 | `cognitive` | integer | The cognitive complexity of the body, as the rule of SonarJS 4 counts it. Only a run of `&&` adds 1, not `||` or `??`. A nested function counts for itself. Since `facts/3`. |
 | `tokens` | integer or null | The size: the tokens that start in the lines of the function. Refer to [Tokens](#tokens). Since `facts/4`. |
 | `statements` | text or null | The hash and the nodes of each statement, for the [near copies](#near-copies). Null for a function with fewer than 40 nodes or 4 statements. Since `facts/7`. |
+| `slot` | text or null | How a call reaches the declaration, for the [fan-in](#fan-in). Since `facts/8`. |
 
 ### `export`
 
@@ -153,6 +154,7 @@ A declaration of a file: a function, a method, a class, a variable, a type, an i
 | `blob`, `ordinal` | key | |
 | `caller` | text | The symbol that holds the call. |
 | `callee` | text | The callee as written, for example `fs.readFileSync` or `mean`. |
+| `target` | text or null | The declaration of the callee, for the [fan-in](#fan-in). Null when the syntax of the file does not give it. Since `facts/8`. |
 | `line` | integer | |
 
 ### `global_use`
@@ -197,6 +199,8 @@ An arithmetic expression inside a function, with 2 or more arithmetic operators 
 - An expression with a string, a template, a spread or a function has no skeleton.
 - The command `formulas` groups the rows of the current files outside the tests by hash. A class has 3 or more operators and 2 or more repositories. A class whose places are the places of a longer class is not a class of its own.
 - The stop list `GENERIC_FORMULAS` removes the generic forms. The recall comes from the fixed benchmark `labels/finds-1.jsonl` at the floors 2 and 3.
+- The home of a class comes from its formula: `KNOWN_FORMULAS` (`formula-homes.ts`) has a pattern, an area of `conventions map` and a reason for each known formula. Another formula has no home.
+- The home precision counts only the verdicts on leads of the current `FORMULAS_VERSION`.
 
 ### `dependency`
 
@@ -272,6 +276,7 @@ The command `codeatlas coverage` reads the coverage of the tests from the CI art
 - The table `coverage_run` has the run, its commit, its artifacts, and the count of the report keys that match no file.
 - The table `coverage_file` has the statements, branches, functions and lines of each file, from `coverage-summary.json`.
 - The table `coverage_function` has the hits of each function, from `coverage-final.json`. Only the template standard writes this file.
+- The table `coverage_blob` has the git object id of each file at the commit of the run. The command fills it only when the run is of another commit than the snapshot.
 - A report key is an absolute path of the CI runner. The longest tail of the key that is a file of the snapshot is its path.
 - A function of `coverage_function` joins a `symbol` by its file and the line of its name.
 - An artifact of another format, for example a list of floors, gets a run with no files.
@@ -288,6 +293,21 @@ The report also gives the cause of each repository with no function report. The 
 | `no-shared-ci` | No workflow pins the shared CI `reusable-ci.yml` of the template. |
 | `old-ci` | The pinned `reusable-ci.yml` is not the file on `main` of the template. The template sync moves the pin. |
 | `no-artifact` | The CI of `main` gave no artifact. The run failed, did not end, or its artifact expired. |
+
+### `pull_run` and `open_pull`
+
+The command `codeatlas pulls` reads the open pull requests of each repository from the GraphQL API of GitHub (`pulls.ts`).
+
+- The table `pull_run` has the time of the read of each snapshot. The table `open_pull` has the number, the creation time and the draft mark of each open pull request.
+- A snapshot with a `pull_run` row and no `open_pull` row has no open pull request.
+- A reply with an error, or with fewer pull requests than its total count, is a failed read.
+
+### `read_miss`
+
+The table `read_miss` has each failed read of a snapshot: the subject and the cause. The subject is `coverage_run` or `open_pull`.
+
+- A later read that succeeds removes the row.
+- A check gives such a repository as "not read". It is not a pass and not a fail.
 
 ### `churn_run` and `churn`
 
@@ -330,6 +350,14 @@ A fact about a subject that tells of a problem or a risk.
 | `result` | JSON | The answer, in the schema of the task. |
 | `input_tokens`, `output_tokens` | integer | The cost. |
 | `at` | time | |
+
+The command `codeatlas fan-out` plans the next judgments (`fan-out.ts`). It starts no model, and the table is not built yet.
+
+- `labels/pilot-1.jsonl` and `labels/subset-1.jsonl` keep the paid judgments, so a new database does not pay again. A row with no `prompt` has the version `purpose-home/1`.
+- The population is the population of the sample: one function for each `renamed` hash. A function that only moved, or that only got another name, keeps its judgment.
+- The function with the most copies comes first. The plan stops at the first function that does not fit in the budget.
+- The estimate uses the measured cost of the first run: 1,290,881 tokens for 25,076 lines.
+- The command has no default budget. A person approves the number.
 
 ### `label` (the hand-labeled sample)
 
@@ -491,18 +519,45 @@ A measure is a function of the relations. Each one has a definition and one or m
 
 ### Dimensions
 
-A dimension is an attribute of each function or each file, as data in `DIMENSIONS` (`dimensions.ts`). Each dimension has an id, a definition, an extractor, a unit and a measured precision.
+A dimension is an attribute of a function, a file, a repository or a pull request, as data in `DIMENSIONS` (`dimensions.ts`). Each dimension has an id, a definition, an extractor, a unit and a measured precision.
 
 - The extractor is `parser`, `git`, `ci`, `derived` or `model`. Only `model` costs tokens.
 - A dimension counts only when the Wilson lower bound of its precision check is 0.9 or more. The check compares the values with an independent source, as the TypeScript compiler.
-- The query `codeIndex` gives the value of each dimension for each function and each file outside the tests of the current snapshots.
+- The query `codeIndex` gives the value of each dimension for each function and each file outside the tests of the current snapshots. It also gives the values of each repository and each open pull request.
 - `dimensions/1` has length, parameters, size, cyclomatic complexity, nesting depth, fan-out, fan-in, type escapes and module coupling.
 - `dimensions/2` adds the cognitive complexity, the churn, the coverage and the hotspot.
-- The hotspot is the cognitive complexity times the churn times one minus the coverage. A function with no coverage value counts as not covered.
+- The hotspot is the cognitive complexity times the churn times one minus the coverage. A function with no value of the churn or the coverage has no hotspot.
+- A derived dimension names its parts (`parts`). It counts when each part counts, so it needs no check of its own.
 - `dimensions/3` adds the size in tokens (`tokens`). The count of syntax nodes (`nodes`) stays as a second measure, with no check.
+- `dimensions/4` adds the debt markers (`debt_marker`), the pin drift (`pin_drift`) and the pull request age (`pr_age`). It also adds the field `tenets`.
+- The field `tenets` has the numbers of the quality tenets that the dimension measures.
 - A dimension that does not count has a gap: the cause of the misses, the next step and its item of `docs/ROADMAP.md`. The site shows each gap from `data/dimensions.json`.
 - A column that a later facts version adds goes into `ADDED_COLUMNS` (`store.ts`). An older database of the same schema gets the column when it opens.
-- The fan-in is by name. Two functions with one name share their calls, so its check is necessary before it counts.
+- `dimensions/5` counts the fan-in by declaration. Before that, two functions with one name shared their calls.
+- `dimensions/5` gives the coverage of a function only from its own record. The file must be the same at the commit of the run and at the snapshot. Before that, the line coverage of the file was the value of a function with no record.
+
+#### The check of the coverage
+
+The command `codeatlas-precision --coverage` checks the coverage. Each clone needs its installed packages and its build, so the catalog job does not run this check.
+
+- The check draws packages with a seed, and then functions of these packages that have a coverage value.
+- It puts one call at the start of the body of each function of the sample. Then it runs the tests of the package again, with no coverage tool.
+- A function whose call ran in a test worker has the reference value 1. A function that only a child process reached has the value 0, because V8 does not count it.
+- A run counts when each test file started and at most 2 percent of the tests failed. The functions of a run that does not count have no reference value.
+- After the run, the check puts the sources back.
+- On 2026-12-22, 339 of 339 functions agreed, in 14 packages of 7 repositories. 61 functions had no reference value.
+
+#### Fan-in
+
+The fan-in of a function is the count of the call sites in its repository whose declaration is the function. The tests are included. The atlas finds each declaration from the syntax, with no type checker.
+
+- `calls.ts` follows the callee of each call to its declaration in the file, or to an import. It reads `this`, `new`, the written types and the first value of a variable.
+- The column `target` keeps the result: a name of the file, or a name of an import, with the member that the call reads. The text `-` is a call of no function of the repository, as `Math.max`.
+- `fan-in.ts` follows a target through the imports, the re-exports, the packages of the repository and the base classes.
+- A call has no known declaration when the syntax does not give the type of its object, as `x.save()` with `x: any`.
+- Such a call takes away the value of each function that it can reach by its name. Thus a value is exact, or it is absent.
+- A member call takes away the values of the methods and the functions of objects. A call of a plain name takes away the values of the other functions.
+- On 13 repositories, 85 to 90 percent of the functions with a name have a value.
 
 #### Tokens
 
@@ -514,7 +569,7 @@ The size of a function is the count of its tokens. The tokenizer of `@babel/pars
 - The check counts the leaves of the syntax tree of the TypeScript compiler on the same lines. The two tokenizers have no common code.
 - `typescript-eslint` gives the tokens of the scanner of the TypeScript compiler, so it is not an independent check.
 
-The package `@codeatlas/precision` checks the dimensions. It draws a seeded sample of 200 functions and 200 files from the index (`checkIndex`).
+The package `@codeatlas/precision` checks the dimensions of functions and files. `labels/README.md` gives the checks of `debt_marker` and `pr_age`. It draws a seeded sample of 200 functions and 200 files from the index (`checkIndex`).
 
 | Dimension | Independent tool |
 | --- | --- |
@@ -527,15 +582,37 @@ The package `@codeatlas/precision` checks the dimensions. It draws a seeded samp
 | `unsafe_types` | The `typescript-eslint` rules `no-explicit-any`, `no-non-null-assertion` and `ban-ts-comment` |
 | `tokens` | The leaves of the syntax tree of the TypeScript compiler that start in the lines of the function |
 | `churn` | `git log` of each file alone, in the window of `churn_run` |
-| `fan_in` | The calls of the name of the function in each file of its repository, from the TypeScript compiler |
+| `fan_in` | The declaration of the callee of each call of the repository, from the TypeScript compiler |
 | `imports` | `ts.preProcessFile` of the TypeScript compiler |
+| `coverage` | A probe in the source of each function, and a new run of the tests (`--coverage`) |
 
 - The check finds the function of the tool by its last line, and by its first line or the line before it.
 - A function that the tool does not find is not in the count. The report gives these functions as "not found".
 - A comment in the file cannot turn off a rule of the check.
-- The sample of `fan_in` has only functions with a name that a call can write. A function with the name `<anonymous>` has no calls of its name.
+- The sample of `fan_in` has only functions whose name another function of the repository has (`sharedNames`). A count by name is right for the other functions, so they cannot show the error.
+- The clones of the check have no installed packages. A function has no reference value when a call of its name is on a value of the type `any`. The report gives it as "not found".
+- A trial compared all shared names of 13 repositories. 6,082 of 6,082 functions agree. The old count by name agrees on 191 of the same functions.
 - The report gives the first 10 values that do not agree, for each dimension.
 - The measured precision goes into `DIMENSIONS` with the date and the seed of the check.
+
+### Tenet checks
+
+A tenet is a numbered rule of quality. A tenet check counts the units of a repository that pass a rule (`tenets.ts`).
+
+| Check | Tenet | Unit | A unit passes when |
+| --- | --- | --- | --- |
+| `debt-marker` | 3 | A TODO, FIXME, HACK or XXX comment outside the tests | Its line names an issue or a date. |
+| `pin-drift` | 5 | A repository that pins the shared template | Its pin age is at most 3 days. |
+| `ci-coverage` | 6 | A repository with code | The CI of `main` gives a function report of the coverage. |
+| `pr-age` | 8 | An open pull request, a draft too | It is at most 7 days old. |
+
+- The command `codeatlas tenets` writes the export. The version of its format is `tenets/1`.
+- Each check has the time of its facts, the total, a row for each repository and the failed reads.
+- A row has the `numerator` (the units that pass) and the `denominator` (the units that apply). A repository with no unit has no row.
+- The total has the Wilson interval of 95 % of the rate.
+- The field `skipped` of `debt-marker` counts the files that the parser did not read.
+- The field `unread` has each repository with a failed read, and the cause.
+- The rule of the debt markers reads only the line of the marker. An issue on a later line does not count.
 
 The algebra is the relational algebra over these relations: selection, projection, join, union, difference, grouping, and the transitive closure for `calls`, `imports` and `depends_on`. The typed query layer builds each query from the declared columns, so a query of a column that does not exist does not compile.
 

@@ -22,10 +22,10 @@ export interface FileChurn {
 const RECORD = "\x1e";
 const FIELD = "\x1f";
 
-/** This function gives the arguments of `git log` for the window that ends at `until`. */
-export function churnLogArgs(root: string, until: string, days: number = CHURN_DAYS): string[] {
+/** This function gives the arguments of `git log` of the commit `ref`, for the window that ends at `until`. */
+export function churnLogArgs(root: string, until: string, days: number = CHURN_DAYS, ref: string = "HEAD"): string[] {
   const since = new Date(Date.parse(until) - days * 86_400_000).toISOString();
-  return ["-C", root, "log", "HEAD", `--since=${since}`, `--until=${until}`, "--no-renames", "--no-merges", `--format=${RECORD}%H${FIELD}%aE${FIELD}%cI`, "--name-only"];
+  return ["-C", root, "log", ref, `--since=${since}`, `--until=${until}`, "--no-renames", "--no-merges", `--format=${RECORD}%H${FIELD}%aE${FIELD}%cI`, "--name-only"];
 }
 
 /** This function reads the output of `churnLogArgs` and gives the churn of each path of `paths`, sorted by path. */

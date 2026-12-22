@@ -109,6 +109,19 @@ describe("the coverage of a repository", () => {
     expect(await coverageOfRepo(source, "other", "c0", new Set(), dir)).toBeUndefined();
   });
 
+  it("reads the blobs of the commit of the run only when it is not the commit of the snapshot", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "coverage-"));
+    dirs.push(dir);
+    const asked: string[] = [];
+    const known: ArtifactSource = { ...source, blobs: async (repo, commit) => (asked.push(`${repo} ${commit}`), new Map([["src/math.ts", "b0"]])) };
+    const paths = new Set(["src/math.ts"]);
+    expect((await coverageOfRepo(known, "app", "c0", paths, dir))?.blobs).toBeUndefined();
+    expect((await coverageOfRepo(known, "app", "c1", paths, dir))?.blobs).toEqual(new Map([["src/math.ts", "b0"]]));
+    expect(asked).toEqual(["app c0"]);
+    // An access with no blobs cannot tell that a file is the same, so the map is empty and no function counts
+    expect((await coverageOfRepo(source, "app", "c1", paths, dir))?.blobs).toEqual(new Map());
+  });
+
   it("keeps the coverage in the catalog, and counts the exported functions with no hit", async () => {
     const catalog = new Catalog(":memory:");
     afterAll(() => catalog.close());

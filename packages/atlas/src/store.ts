@@ -16,6 +16,10 @@ import type { RoadmapRecord } from "./roadmaps.ts";
 import type { StampCheck, TemplateRecords, TemplateVersions } from "./templates.ts";
 import type { ConventionsCheck } from "./conventions.ts";
 import type { CoverageRun } from "./coverage.ts";
+import type { OpenPull } from "./pulls.ts";
+
+/** The table that a read of a snapshot fills, for a read that failed. */
+export type ReadSubject = "coverage_run" | "open_pull";
 
 /**
  * The version of the tables. A scan with the option `rebuild` drops a database of another version and makes new
@@ -46,7 +50,7 @@ CREATE TABLE IF NOT EXISTS symbol (
   parent TEXT, line INTEGER NOT NULL, end_line INTEGER NOT NULL, exported INTEGER NOT NULL,
   is_async INTEGER, is_generator INTEGER, params INTEGER, signature TEXT, nodes INTEGER,
   hash_exact TEXT, hash_renamed TEXT, hash_shape TEXT, cyclomatic INTEGER, depth INTEGER, type_hash TEXT, cognitive INTEGER, tokens INTEGER,
-  statements TEXT,
+  statements TEXT, slot TEXT,
   PRIMARY KEY (blob, qualified_name)
 );
 CREATE INDEX IF NOT EXISTS symbol_exact ON symbol(hash_exact) WHERE hash_exact IS NOT NULL;
@@ -63,7 +67,7 @@ CREATE TABLE IF NOT EXISTS "import" (
 CREATE INDEX IF NOT EXISTS import_package ON "import"(package) WHERE package IS NOT NULL;
 CREATE TABLE IF NOT EXISTS call_site (
   blob TEXT NOT NULL REFERENCES blob(key), ordinal INTEGER NOT NULL, caller TEXT NOT NULL, callee TEXT NOT NULL,
-  is_new INTEGER NOT NULL, line INTEGER NOT NULL, PRIMARY KEY (blob, ordinal)
+  is_new INTEGER NOT NULL, line INTEGER NOT NULL, target TEXT, PRIMARY KEY (blob, ordinal)
 );
 CREATE INDEX IF NOT EXISTS call_site_callee ON call_site(callee);
 CREATE TABLE IF NOT EXISTS marker (blob TEXT NOT NULL REFERENCES blob(key), kind TEXT NOT NULL, line INTEGER NOT NULL, text TEXT NOT NULL);
@@ -156,6 +160,10 @@ CREATE TABLE IF NOT EXISTS coverage_function (
   snapshot TEXT NOT NULL REFERENCES snapshot(id), path TEXT NOT NULL, line INTEGER NOT NULL, name TEXT NOT NULL, hits INTEGER NOT NULL,
   PRIMARY KEY (snapshot, path, line, name)
 );
+-- The git blob of each file with a coverage report, at the commit of the coverage run
+CREATE TABLE IF NOT EXISTS coverage_blob (
+  snapshot TEXT NOT NULL REFERENCES snapshot(id), path TEXT NOT NULL, oid TEXT NOT NULL, PRIMARY KEY (snapshot, path)
+);
 -- Layer 1c: the churn of each file in the window of days before the scan, from the git history
 CREATE TABLE IF NOT EXISTS churn_run (
   snapshot TEXT PRIMARY KEY REFERENCES snapshot(id), days INTEGER NOT NULL, "until" TEXT NOT NULL
@@ -163,6 +171,18 @@ CREATE TABLE IF NOT EXISTS churn_run (
 CREATE TABLE IF NOT EXISTS churn (
   snapshot TEXT NOT NULL REFERENCES snapshot(id), path TEXT NOT NULL, commits INTEGER NOT NULL, authors INTEGER NOT NULL,
   last_at TEXT NOT NULL, PRIMARY KEY (snapshot, path)
+);
+-- The open pull requests of the repository at the time of the read. A snapshot with no pull_run row has no read
+CREATE TABLE IF NOT EXISTS pull_run (
+  snapshot TEXT PRIMARY KEY REFERENCES snapshot(id), at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS open_pull (
+  snapshot TEXT NOT NULL REFERENCES snapshot(id), number INTEGER NOT NULL, created_at TEXT NOT NULL, draft INTEGER NOT NULL,
+  PRIMARY KEY (snapshot, number)
+);
+-- A read of a snapshot that failed, with its cause: the table that it fills is its subject
+CREATE TABLE IF NOT EXISTS read_miss (
+  snapshot TEXT NOT NULL REFERENCES snapshot(id), subject TEXT NOT NULL, cause TEXT NOT NULL, PRIMARY KEY (snapshot, subject)
 );
 CREATE TABLE IF NOT EXISTS label (
   subject TEXT NOT NULL, task TEXT NOT NULL, "by" TEXT NOT NULL, label TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (subject, task, "by")
@@ -245,11 +265,11 @@ export class Catalog {
     this.#has = this.db.prepare("SELECT 1 AS found FROM blob WHERE key = ?");
     this.#blob = this.db.prepare("INSERT INTO blob (key, oid, syntax, version, parse_error) VALUES (?, ?, ?, ?, ?)");
     this.#symbol = this.db.prepare(
-      "INSERT INTO symbol (blob, qualified_name, name, kind, parent, line, end_line, exported, is_async, is_generator, params, signature, nodes, hash_exact, hash_renamed, hash_shape, cyclomatic, depth, type_hash, cognitive, tokens, statements) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO symbol (blob, qualified_name, name, kind, parent, line, end_line, exported, is_async, is_generator, params, signature, nodes, hash_exact, hash_renamed, hash_shape, cyclomatic, depth, type_hash, cognitive, tokens, statements, slot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     this.#export = this.db.prepare('INSERT INTO "export" (blob, name, symbol, "from", type_only) VALUES (?, ?, ?, ?, ?)');
     this.#import = this.db.prepare('INSERT INTO "import" (blob, ordinal, specifier, package, kind, names, line) VALUES (?, ?, ?, ?, ?, ?, ?)');
-    this.#call = this.db.prepare("INSERT INTO call_site (blob, ordinal, caller, callee, is_new, line) VALUES (?, ?, ?, ?, ?, ?)");
+    this.#call = this.db.prepare("INSERT INTO call_site (blob, ordinal, caller, callee, is_new, line, target) VALUES (?, ?, ?, ?, ?, ?, ?)");
     this.#marker = this.db.prepare("INSERT INTO marker (blob, kind, line, text) VALUES (?, ?, ?, ?)");
     this.#formula = this.db.prepare("INSERT INTO formula (blob, line, hash, skeleton, arith) VALUES (?, ?, ?, ?, ?)");
     this.#global = this.db.prepare("INSERT INTO global_use (blob, name, use, line, count) VALUES (?, ?, ?, ?, ?)");
@@ -278,12 +298,12 @@ export class Catalog {
         key, s.qualifiedName, s.name, s.kind, s.parent, s.line, s.endLine, bool(s.exported),
         fn === null ? null : bool(fn.async), fn === null ? null : bool(fn.generator), fn?.params ?? null, fn?.signature ?? null, fn?.nodes ?? null,
         fn?.hashExact ?? null, fn?.hashRenamed ?? null, fn?.hashShape ?? null, fn?.cyclomatic ?? null, fn?.depth ?? null, s.typeHash, fn?.cognitive ?? null, fn?.tokens ?? null,
-        fn === null ? null : statementText(fn.statements, fn.nodes),
+        fn === null ? null : statementText(fn.statements, fn.nodes), s.slot,
       );
     }
     for (const e of facts.exports) this.#export.run(key, e.name, e.symbol, e.from, bool(e.typeOnly));
     for (const i of facts.imports) this.#import.run(key, i.ordinal, i.specifier, i.package, i.kind, JSON.stringify(i.names), i.line);
-    for (const c of facts.callSites) this.#call.run(key, c.ordinal, c.caller, c.callee, bool(c.isNew), c.line);
+    for (const c of facts.callSites) this.#call.run(key, c.ordinal, c.caller, c.callee, bool(c.isNew), c.line, c.target);
     for (const m of facts.markers) this.#marker.run(key, m.kind, m.line, m.text);
     for (const f of facts.formulas) this.#formula.run(key, f.line, f.hash, f.skeleton, f.arith);
     for (const g of facts.globals) this.#global.run(key, g.name, g.use, g.line, g.count);
@@ -490,7 +510,6 @@ export class Catalog {
     });
   }
 
-  /** This method replaces the coverage of the snapshot `snapshot`. */
   /**
    * This method writes the churn of the files of a snapshot in the window of `days` that ends at `until`. A file with
    * no row in a snapshot with a `churn_run` row has no commit in the window.
@@ -504,9 +523,35 @@ export class Catalog {
     });
   }
 
+  /**
+   * This method writes the open pull requests of the repository of a snapshot, read at the time `at`. A read that
+   * failed is a text with its cause. It removes the rows of the read before it, so an old read does not look current.
+   */
+  putPulls(snapshot: string, at: string, pulls: readonly OpenPull[] | string): void {
+    transaction(this.db, () => {
+      for (const table of ["pull_run", "open_pull"]) this.db.prepare(`DELETE FROM ${table} WHERE snapshot = ?`).run(snapshot);
+      this.#putMiss(snapshot, "open_pull", typeof pulls === "string" ? pulls : undefined);
+      if (typeof pulls === "string") return;
+      this.db.prepare("INSERT INTO pull_run (snapshot, at) VALUES (?, ?)").run(snapshot, at);
+      const insert = this.db.prepare("INSERT INTO open_pull (snapshot, number, created_at, draft) VALUES (?, ?, ?, ?)");
+      for (const pull of pulls) insert.run(snapshot, pull.number, pull.createdAt, pull.draft ? 1 : 0);
+    });
+  }
+
+  /** This method records that the read of the coverage of a snapshot failed with `cause`, or that it did not fail. */
+  putCoverageMiss(snapshot: string, cause: string | undefined): void {
+    transaction(this.db, () => this.#putMiss(snapshot, "coverage_run", cause));
+  }
+
+  #putMiss(snapshot: string, subject: ReadSubject, cause: string | undefined): void {
+    this.db.prepare("DELETE FROM read_miss WHERE snapshot = ? AND subject = ?").run(snapshot, subject);
+    if (cause !== undefined) this.db.prepare("INSERT INTO read_miss (snapshot, subject, cause) VALUES (?, ?, ?)").run(snapshot, subject, cause);
+  }
+
+  /** This method replaces the coverage of the snapshot `snapshot`. */
   putCoverage(snapshot: string, run: CoverageRun): void {
     transaction(this.db, () => {
-      for (const table of ["coverage_run", "coverage_file", "coverage_function"]) this.db.prepare(`DELETE FROM ${table} WHERE snapshot = ?`).run(snapshot);
+      for (const table of ["coverage_run", "coverage_file", "coverage_function", "coverage_blob"]) this.db.prepare(`DELETE FROM ${table} WHERE snapshot = ?`).run(snapshot);
       this.db
         .prepare('INSERT INTO coverage_run (snapshot, run_id, "commit", created_at, artifacts, unmatched) VALUES (?, ?, ?, ?, ?, ?)')
         .run(snapshot, run.runId, run.commit, run.createdAt, JSON.stringify(run.artifacts), run.unmatched);
@@ -518,6 +563,14 @@ export class Catalog {
       }
       const fn = this.db.prepare("INSERT OR IGNORE INTO coverage_function (snapshot, path, line, name, hits) VALUES (?, ?, ?, ?, ?)");
       for (const f of run.functions) fn.run(snapshot, f.path, f.line, f.name, f.hits);
+      const paths = new Set([...run.files, ...run.functions].map((f) => f.path));
+      const own = this.db.prepare("INSERT INTO coverage_blob (snapshot, path, oid) SELECT snapshot, path, oid FROM file WHERE snapshot = ? AND path = ?");
+      const other = this.db.prepare("INSERT INTO coverage_blob (snapshot, path, oid) VALUES (?, ?, ?)");
+      for (const path of paths) {
+        const oid = run.blobs?.get(path);
+        if (run.blobs === undefined) own.run(snapshot, path);
+        else if (oid !== undefined) other.run(snapshot, path, oid);
+      }
     });
   }
 
@@ -581,7 +634,8 @@ export class Catalog {
  * adds each column that an older database of the same schema does not have.
  */
 const ADDED_COLUMNS: Readonly<Record<string, ColumnDefinitions>> = {
-  symbol: { cognitive: "INTEGER", tokens: "INTEGER", statements: "TEXT" },
+  symbol: { cognitive: "INTEGER", tokens: "INTEGER", statements: "TEXT", slot: "TEXT" },
+  call_site: { target: "TEXT" },
   snapshot: { committed_at: "TEXT", indexed_at: "TEXT" },
 };
 

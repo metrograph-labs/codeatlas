@@ -50,7 +50,7 @@ describe("DIMENSIONS", () => {
     }
     const markdown = dimensionsMarkdown([], DIMENSIONS);
     expect(markdown).toContain("### The gaps");
-    expect(markdown).toContain("| Hotspot | not checked | The hotspot is the product");
+    expect(markdown).toContain("| Pin drift | not checked |");
     const catalog = dimensionCatalog([]);
     expect(catalog.dimensions.map((d) => d.id)).toEqual(DIMENSIONS.map((d) => d.id));
     expect(catalog.dimensions.find((d) => d.id === "length")).toMatchObject({ counts: true, summary: null });
@@ -61,6 +61,20 @@ describe("DIMENSIONS", () => {
     expect(dimensionCounts({ ...base, precision: null })).toBe(false);
     expect(dimensionCounts({ ...base, precision: { method: "tsc", agree: 50, checked: 50, at: "2026-11-09" } })).toBe(true);
     expect(dimensionCounts({ ...base, precision: { method: "tsc", agree: 45, checked: 50, at: "2026-11-09" } })).toBe(false);
+  });
+});
+
+describe("a dimension with parts", () => {
+  it("counts when each part counts, and not when one part has no check or is not there", () => {
+    const hotspot = DIMENSIONS.find((d) => d.id === "hotspot") as Dimension;
+    expect(dimensionCounts(hotspot)).toBe(true);
+    for (const id of hotspot.parts ?? []) {
+      const unchecked = DIMENSIONS.map((d) => (d.id === id ? { ...d, precision: null } : d));
+      expect([id, dimensionCounts(hotspot, unchecked)]).toEqual([id, false]);
+      expect([id, dimensionCounts(hotspot, DIMENSIONS.filter((d) => d.id !== id))]).toEqual([id, false]);
+    }
+    expect(hotspot.parts).toHaveLength(3);
+    expect(dimensionsMarkdown([{ id: "hotspot", count: 1, median: 0, p95: 3, max: 9, top: "a:b.ts:1", counts: true }])).toContain("| Hotspot | points | derived | from its parts |");
   });
 });
 
@@ -77,23 +91,23 @@ describe("codeIndex", () => {
       const index = await codeIndex(queryOf(catalog.db));
       const byName = new Map(index.functions.map((f) => [f.name, f]));
       expect([...byName.keys()]).toEqual(["load", "trim", "twice"]);
-      expect(byName.get("load")?.values).toEqual({ length: 7, params: 2, nodes: byName.get("load")?.values["nodes"], cyclomatic: 2, depth: 1, cognitive: 1, tokens: 52, fan_out: 3, fan_in: 4, unsafe_types: 1, churn: 1, hotspot: 1 });
-      // The fan-in is by name, tests included: `text.trim()` counts for `trim`. The precision check measures this error
-      expect(byName.get("trim")?.values).toMatchObject({ length: 3, params: 1, tokens: 19, fan_out: 1, fan_in: 8, unsafe_types: 2 });
+      expect(byName.get("load")?.values).toEqual({ length: 7, params: 2, nodes: byName.get("load")?.values["nodes"], cyclomatic: 2, depth: 1, cognitive: 1, tokens: 52, fan_out: 3, fan_in: 2, unsafe_types: 1, churn: 1 });
+      // `text.trim()` is a call of another function, so it does not count for `trim`
+      expect(byName.get("trim")?.values).toMatchObject({ length: 3, params: 1, tokens: 19, fan_out: 1, fan_in: 3, unsafe_types: 2 });
       expect(byName.get("twice")?.values).toMatchObject({ fan_out: 2, fan_in: 0 });
-      expect(index.modules).toEqual([{ repo: "app", path: "src/load.ts", values: { imports: 2 } }]);
+      expect(index.modules).toEqual([{ repo: "app", path: "src/load.ts", values: { imports: 2, debt_marker: 0 } }]);
 
       const summaries = dimensionSummaries(index);
       expect(summaries.find((s) => s.id === "length")).toMatchObject({ count: 3, max: 7, top: "app:src/load.ts:4", counts: true });
       const markdown = dimensionsMarkdown(summaries);
-      expect(markdown).toContain(`The catalog has ${DIMENSIONS.length} dimensions. 10 passed a check of their precision, so only they count.`);
+      expect(markdown).toContain(`The catalog has ${DIMENSIONS.length} dimensions. 15 passed a check of their precision, so only they count.`);
       expect(markdown).toContain("| Length | lines | parser | 200 of 200 | 3 |");
     } finally {
       catalog.close();
     }
   });
 
-  it("takes the coverage of a function from its hits, or else from the lines of its file, and the hotspot from both", async () => {
+  it("takes the coverage of a function from its hits, and the hotspot from the coverage", async () => {
     const root = repos.with({ "src/load.ts": SOURCE });
     const catalog = new Catalog(":memory:");
     try {
@@ -115,8 +129,25 @@ describe("codeIndex", () => {
       const byName = new Map(index.functions.map((f) => [f.name, f.values]));
       expect(byName.get("load")).toMatchObject({ cognitive: 1, churn: 1, coverage: 1, hotspot: 0 });
       expect(byName.get("trim")).toMatchObject({ coverage: 0, hotspot: 0 });
-      // No record of the function: the line coverage of the file
-      expect(byName.get("twice")).toMatchObject({ coverage: 0.5 });
+      // The report has no record of the function, so it has no value: the line coverage of the file is not a hit
+      expect(byName.get("twice")).not.toHaveProperty("coverage");
+      expect(byName.get("twice")).not.toHaveProperty("hotspot");
+    } finally {
+      catalog.close();
+    }
+  });
+
+  it("gives no coverage to a function of a file that changed after the commit of the report", async () => {
+    const root = repos.with({ "src/same.ts": "export function same() {\n  return 1;\n}\n", "src/moved.ts": "\nexport function moved() {\n  return 1;\n}\n", "src/lost.ts": "export function lost() {\n  return 1;\n}\n" });
+    const catalog = new Catalog(":memory:");
+    try {
+      const { snapshot } = scanRepoInto(catalog, "app", root, [], "2026-12-22T00:00:00Z");
+      const oid = catalog.db.prepare("SELECT oid FROM file WHERE path = 'src/same.ts'").get() as { oid: string };
+      const functions = ["same", "moved", "lost"].map((name) => ({ path: `src/${name}.ts`, line: name === "moved" ? 2 : 1, name, hits: 2 }));
+      const run = { runId: 1, commit: "older", createdAt: "2026-12-21T00:00:00Z", artifacts: ["coverage"], unmatched: 0, files: [], functions };
+      catalog.putCoverage(snapshot, { ...run, blobs: new Map([["src/same.ts", oid.oid], ["src/moved.ts", "0".repeat(40)]]) });
+      const index = await codeIndex(queryOf(catalog.db));
+      expect(index.functions.filter((f) => f.values["coverage"] !== undefined).map((f) => f.name)).toEqual(["same"]);
     } finally {
       catalog.close();
     }

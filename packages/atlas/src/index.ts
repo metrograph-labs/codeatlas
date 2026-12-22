@@ -50,7 +50,13 @@ export type { BlobFacts, FactsCache, FactsLine, FileRecord, ScanCounts, TreeEntr
 export { factsMarkdown, factsSummary, gateVerdict, CLASS_MIN_NODES } from "./summary.ts";
 export type { FactsSummary, GateVerdict, Unread } from "./summary.ts";
 export { Catalog, CATALOG_SCHEMA, readOnlyCatalog } from "./store.ts";
-export type { Label } from "./store.ts";
+export type { Label, ReadSubject } from "./store.ts";
+export { DEBT_KINDS, debtOf } from "./debt.ts";
+export type { Debt, DebtKind } from "./debt.ts";
+export { PULL_PAGE, ghGraphql, pullsOfOwner, pullsOfOwners } from "./pulls.ts";
+export type { GraphqlCall, OpenPull, PullsByRepo, PullsRead } from "./pulls.ts";
+export { PULL_AGE_LIMIT, TENET_CHECKS, TENETS_VERSION, debtMarkers, pullAges, tenetExport, tenetsMarkdown } from "./tenets.ts";
+export type { DebtMarker, PullAge, TenetCheck, TenetCheckId, TenetCheckRule, TenetExport, TenetRow, TenetTotal, TenetUnread } from "./tenets.ts";
 export { CATALOG_COLUMNS, CATALOG_VIEWS, queryOf } from "./query.ts";
 export type { CatalogColumns, CatalogQuery, CatalogTables, ColumnType, ValueOf } from "./query.ts";
 export { CLONE_LEVELS, cloneClasses, complexFunctions, copiesOf, duplication, importersOf, markerCounts, membersOf } from "./queries.ts";
@@ -79,10 +85,22 @@ export { roadmapOf, roadmapsOfRepo } from "./roadmaps.ts";
 export type { RoadmapItemFact, RoadmapRecord, StatusClass } from "./roadmaps.ts";
 export { PLAN_STOP_WORDS, PLANNED_VERSION, planWords, plannedDuplication, plannedMarkdown, plannedPairs } from "./planned.ts";
 export type { PlanItem, PlannedOptions, PlannedPair } from "./planned.ts";
+export { HOTSPOT_LIMIT, hotspotReading } from "./ratchet-hotspot.ts";
+export type { HotspotFacts, HotspotReading, HotspotRow } from "./ratchet-hotspot.ts";
+export { notes, printer } from "./print.ts";
+export { FAN_OUT_BATCH, FIRST_PROMPT_VERSION, JUDGMENT_COST, fanOutMarkdown, fanOutPlan, judgmentTokens, planFanOut } from "./fan-out.ts";
+export type { FanOutOptions, FanOutPlan, PaidJudgment } from "./fan-out.ts";
+export { FAN_IN_SITES_METRIC, fanInKey, fanInOf, repoFanIn } from "./fan-in.ts";
+export type { FanInFile, FanInPackage, FanInSymbol, RepoFanIn } from "./fan-in.ts";
 export { DIMENSION_PRECISION_GATE, DIMENSIONS, DIMENSIONS_VERSION, codeIndex, dimensionCatalog, dimensionCounts, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
-export type { CodeIndex, Dimension, DimensionCatalog, DimensionGap, DimensionPrecision, DimensionRow, DimensionScope, DimensionSummary, Extractor, FunctionIndexRow, ModuleIndexRow } from "./dimensions.ts";
+export type { CodeIndex, Dimension, DimensionCatalog, DimensionGap, DimensionPrecision, DimensionRow, DimensionScope, DimensionSummary, Extractor, FunctionIndexRow, ModuleIndexRow, PullIndexRow, RepoIndexRow } from "./dimensions.ts";
+export { formulaLeads, formulaLeadsMarkdown } from "./formula-leads.ts";
+export type { FormulaLeads } from "./formula-leads.ts";
+export { KNOWN_FORMULAS, formulaHome } from "./formula-homes.ts";
+export type { FormulaHome, KnownFormula } from "./formula-homes.ts";
 export {
   CLAIM_MIN_JUDGED,
+  FIRST_FORMULAS_VERSION,
   FORMULA_MIN_LEAD,
   FORMULA_MIN_RECORD,
   FORMULA_COPY_GATE,
@@ -95,7 +113,6 @@ export {
   fileKey,
   formulaClasses,
   formulaHash,
-  formulaHome,
   formulaOf,
   formulaPrecision,
   formulaRecall,
@@ -110,7 +127,6 @@ export type {
   FormulaClass,
   FormulaClassOptions,
   FormulaFact,
-  FormulaHome,
   FormulaLabel,
   FormulaMember,
   FormulaPrecision,
@@ -149,6 +165,14 @@ export {
 export type { DriftState, PinAgeOptions, PinAges, PinDrift, PinFreshness, PinLag, PinLags, RepoPinAge, StaleRepo, StampCheck, StampFileCheck, StampFreshness, TemplateChange, TemplateVersion, TemplateVersions, RepoDrift, TemplateDrift, TemplateFileRecord, TemplatePin, TemplateRecords } from "./templates.ts";
 export { CONVENTIONS_VERSION, INSTALL_RULES, conventionsBreaks, conventionsCheckOfRepo, conventionsMarkdown } from "./conventions.ts";
 export type { ConventionsBreak, ConventionsBreaks, ConventionsCheck, ConventionsRule, RuleBreaks, RuleStatus } from "./conventions.ts";
+export { ISSUE_LABEL, ISSUE_STEPS_METRIC, ISSUE_VERDICTS, ISSUES_READ_LIMIT, NEW_ISSUES_LIMIT, applyIssues, complexFindings, findingPrecision, findingsOfRepo, issueBody, issuesOf, markOfBody, planIssues, stepCalls, verdictLabel, verdictOfLabels } from "./issues.ts";
+export type { AtlasIssue, Finding, FindingPlace, FindingPrecision, FindingsRead, IssuePlan, IssueStep, IssueVerdict } from "./issues.ts";
+export { issuesMarkdown, scanFindings } from "./issues-cli.ts";
+export type { IssuesResult } from "./issues-cli.ts";
+export { CI_BASE_VARIABLE, defaultBase } from "./ratchet-base.ts";
+export type { GitCall } from "./ratchet-base.ts";
+export { RATCHET_CHECKS_METRIC, RATCHET_DIMENSIONS, RATCHET_DURATION_METRIC, RATCHET_LIMITS, RATCHET_VERSION, allowancesOf, blobsOf, changedFilesOf, compareRatchet, earlierForms, functionsOfSource, ratchet, ratchetAnnotations, ratchetMarkdown, ratchetVerdict } from "./ratchet.ts";
+export type { ChangedFile, RatchetAllowance, RatchetComparison, RatchetDimension, RatchetFunction, RatchetOptions, RatchetReport, RatchetRow, RatchetUnread, RatchetValues, RatchetVerdict } from "./ratchet.ts";
 export { repoOfRemote, rescanRepo, scanRepoInto } from "./rescan.ts";
 export type { RepoScanResult, RescanResult } from "./rescan.ts";
 export { QUERY_SET_LIMITS, QUERY_SET_VERSION, querySet } from "./query-set.ts";
