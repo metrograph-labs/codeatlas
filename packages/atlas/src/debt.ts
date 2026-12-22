@@ -19,9 +19,12 @@ const AT_START = new RegExp(`^@?${WORD}\\b(?:\\s*\\(([^)]*)\\))?`);
 
 /**
  * A marker after other words of the line needs a colon and a text, as in `@ts-expect-error TODO: find the cause`. Thus
- * prose about markers, as in "a comment such as TODO", is not a debt.
+ * prose about markers, as in "a comment such as TODO", is not a debt. A marker in a code span is a quote, so it does not
+ * count here.
  */
 const AFTER_WORDS = new RegExp(`(?<=[\\s(])${WORD}(?:\\(([^)]*)\\))?:\\s+\\S`);
+
+const CODE_SPAN = /`[^`]*`/g;
 
 /** An issue number (`#12`), or the address of an issue, a pull request, a discussion or a Jira issue. */
 const ISSUE = /(?:^|[^\w&])#\d+\b|\/(?:issues|pull|pulls|discussions)\/\d+|\/browse\/[A-Z]+-\d+/;
@@ -52,7 +55,7 @@ export interface Debt {
  */
 export function debtOf(line: string): Debt | undefined {
   const text = line.replace(DECORATION, "");
-  const match = AT_START.exec(text) ?? AFTER_WORDS.exec(text);
+  const match = AT_START.exec(text) ?? AFTER_WORDS.exec(text.replace(CODE_SPAN, "``"));
   if (match === null) return undefined;
   const note = match[1]?.trim() ?? "";
   return { named: NOTE_ID.test(note) || ISSUE.test(text) || DATE.test(text) || [...text.matchAll(KEY)].some((key) => !NOT_A_KEY.has(key[1] ?? "")) };

@@ -35,7 +35,7 @@ describe("debtOf", () => {
     expect(debtOf(line)).toEqual({ named: true });
   });
 
-  it.each(["a comment such as TODO", "The kinds are TODO, FIXME and HACK.", "TODOS of the page", "the word todo is not a marker", "This table counts each TODO:", ""])("gives no debt for %j", (line) => {
+  it.each(["a comment such as TODO", "The kinds are TODO, FIXME and HACK.", "TODOS of the page", "the word todo is not a marker", "This table counts each TODO:", "a line as `@ts-expect-error TODO: find the cause` is a debt", ""])("gives no debt for %j", (line) => {
     expect(debtOf(line)).toBeUndefined();
   });
 
