@@ -5,7 +5,7 @@
  * This check runs the tests of a sample of packages again. Thus each clone needs its installed packages and its build.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { notes } from "@mark1russell7/codeatlas";
+import { notes, printer } from "@mark1russell7/codeatlas";
 import { openDatabase } from "@mark1russell7/sqlite";
 import { parseArgs } from "node:util";
 import { checkIndex, PRECISION_VERSION, precisionMarkdown, SAMPLE_SIZE, type CodeIndexFile, type PrecisionReport } from "./check.ts";
@@ -66,7 +66,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (values.out !== undefined) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
   const markdown = precisionMarkdown(report);
   if (values.markdown !== undefined) writeFileSync(values.markdown, markdown);
-  else process.stdout.write(markdown);
+  else printer.line(markdown.trimEnd());
   const summary = report.checks.map((c) => `${c.dimension} ${c.agree}/${c.checked}`).join(", ");
   notes.line(`precision: ${report.checks.filter((c) => c.counts).length} of ${report.checks.length} dimensions pass the gate (${summary})`);
   return 0;

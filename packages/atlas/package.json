@@ -18,6 +18,7 @@
     "@babel/parser": "^8.0.0",
     "@mark1russell7/api-report": "^0.5.40",
     "@mark1russell7/conventions": "^0.70.0",
+    "@mark1russell7/otel-ts": "^0.16.9",
     "@mark1russell7/rigor-generators": "^0.1.6",
     "@mark1russell7/rigor-statistics": "^0.1.17",
     "@mark1russell7/service": "^0.13.9",

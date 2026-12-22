@@ -5,13 +5,16 @@
  *
  * Each call has one span and each try counts in one metric. With no SDK, the calls of the OpenTelemetry API do nothing.
  */
-import { SeverityNumber, SpanKind, SpanStatusCode, context, logs, metrics, trace, type Attributes } from "@opentelemetry/api";
+import { SpanKind, SpanStatusCode, context, metrics, trace, type Attributes } from "@opentelemetry/api";
+import { diagnostics } from "@mark1russell7/otel-ts/log";
 import { runCommand, type CommandResult } from "@procedures/shell/command";
 import { retry, type Clock } from "@mark1russell7/service";
 import { notes } from "./print.ts";
 
 /** The name of the instrumentation scope of the atlas. */
 export const ATLAS_SCOPE: string = "@mark1russell7/codeatlas";
+
+const diagnostic = diagnostics(ATLAS_SCOPE);
 
 /** The most tries of one call, the first try included. */
 export const GH_TRIES: number = 4;
@@ -130,15 +133,10 @@ export async function gh(args: readonly string[], options: GhOptions = {}): Prom
       tries.add(1, { "codeatlas.gh.command": command, "codeatlas.gh.outcome": error.transient ? "transient" : "failed" });
       if (error.transient && attempt < GH_TRIES) {
         const line = `${error.message}. Try ${attempt} of ${GH_TRIES} failed, so the call starts again.`;
-        // The record carries the trace of the call. The line is for the person who reads the output of the command.
-        logs.getLogger(ATLAS_SCOPE).emit({
-          eventName: "codeatlas.gh.retry",
-          severityNumber: SeverityNumber.WARN,
-          severityText: "WARN",
-          body: line,
-          // The program has no context manager, so the record gets its span here
-          context: trace.setSpan(context.active(), span),
-          attributes: { ...attributes, "codeatlas.gh.try": attempt, "error.type": error.status === null ? "transient" : String(error.status) },
+        // The record takes its trace from the active context. An SDK with a context manager gives the link to the span.
+        // The line is for the person who reads the output of the command.
+        context.with(trace.setSpan(context.active(), span), () => {
+          diagnostic.warn(line, { ...attributes, "codeatlas.gh.try": attempt, "error.type": error.status === null ? "transient" : String(error.status) });
         });
         log(line);
       }
