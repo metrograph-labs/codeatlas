@@ -266,3 +266,14 @@ The dimension `pr_age` comes from the GraphQL API of GitHub.
 - The seeded sample has 40 of the 345 pull requests that were open for more than 7 days. They are in 29 repositories.
 - For each one, the REST API gave the creation time and the state. 40 of 40 agree: 1.000 [0.912, 1.000].
 - The two APIs read one database. Thus the check finds an error of the reader, not an error of GitHub.
+
+### The pin drift
+
+The dimension `pin_drift` is the age of the oldest change of the shared template that a repository does not have.
+
+- The reference uses git alone. It reads the log of each used file of the template, and it does not use the tables of the atlas.
+- The sample has the pins of 45 repositories. 42 of them had a drift of 0 days, and such a value is easy to get right.
+- Thus the sample also has 200 drawn pins: a used file of the template at a commit of its history.
+- 245 of 245 agree: 1.000 [0.985, 1.000].
+- The two sides use one definition of a used file. Thus the check finds an error of the reader, not an error of the definition.
+- A script that an action starts is not a used file, so a change of that script alone gives no drift.

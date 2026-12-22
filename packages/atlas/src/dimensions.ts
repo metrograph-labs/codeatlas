@@ -253,12 +253,7 @@ export const DIMENSIONS: readonly Dimension[] = [
     source: "template_pin, template_version, template_change",
     higherIsWorse: true,
     tenets: [5],
-    precision: null,
-    gap: {
-      cause: "No independent source gives the age of the oldest missing change of a pin.",
-      next: "Read the history of each used file of the template with git alone, for a sample of the pins, and compare the days.",
-      item: "CA30",
-    },
+    precision: { method: "git log of each used file of the template alone", agree: 245, checked: 245, at: "2026-12-22" },
   },
   {
     id: "pr_age",

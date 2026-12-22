@@ -50,7 +50,7 @@ describe("DIMENSIONS", () => {
     }
     const markdown = dimensionsMarkdown([], DIMENSIONS);
     expect(markdown).toContain("### The gaps");
-    expect(markdown).toContain("| Pin drift | not checked |");
+    expect(markdown).toContain("| Syntax nodes | not checked |");
     const catalog = dimensionCatalog([]);
     expect(catalog.dimensions.map((d) => d.id)).toEqual(DIMENSIONS.map((d) => d.id));
     expect(catalog.dimensions.find((d) => d.id === "length")).toMatchObject({ counts: true, summary: null });
@@ -100,7 +100,7 @@ describe("codeIndex", () => {
       const summaries = dimensionSummaries(index);
       expect(summaries.find((s) => s.id === "length")).toMatchObject({ count: 3, max: 7, top: "app:src/load.ts:4", counts: true });
       const markdown = dimensionsMarkdown(summaries);
-      expect(markdown).toContain(`The catalog has ${DIMENSIONS.length} dimensions. 15 passed a check of their precision, so only they count.`);
+      expect(markdown).toContain(`The catalog has ${DIMENSIONS.length} dimensions. 16 passed a check of their precision, so only they count.`);
       expect(markdown).toContain("| Length | lines | parser | 200 of 200 | 3 |");
     } finally {
       catalog.close();
