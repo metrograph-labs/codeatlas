@@ -15,7 +15,7 @@ const VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.
 export const MCP_INSTRUCTIONS: string =
   "The tools answer questions of the codeatlas catalog of the public repositories. Ask them before you read code again. " +
   "Before you write a helper, call atlas.find with its name: it gives the copies of each function and the home of its name. " +
-  "atlas.copies gives the copies of one function, atlas.homes gives the functions outside their homes, and atlas.importers gives the users of a package. " +
+  "atlas.copies gives the copies of one function, atlas.near gives the functions that differ from it by some statements, atlas.homes gives the functions outside their homes, and atlas.importers gives the users of a package. " +
   "With --write, atlas.rescan scans one repository again from a local clone after a change, so the answers are current.";
 
 const flag = (argv: readonly string[], name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);

@@ -10,6 +10,7 @@ import * as z from "zod";
 import { homeOf } from "./atlas.ts";
 import { homeCandidates, type HomeCandidate } from "./candidates.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
+import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
@@ -183,6 +184,41 @@ const CopiesInput = z.object({
 
 const CopiesOutput: z.ZodType<{ copies: FunctionPlace[] }> = z.object({ copies: z.array(place) });
 
+const minLikeness = z.number().gt(0).max(1).optional().describe(`The smallest likeness: the common statements, by size, divided by the larger function. The default is ${NEAR_MIN_LIKENESS}`);
+const nearLimit = z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most answers to give. The default is 50");
+
+const NearInput = CopiesInput.omit({ level: true }).extend({ minLikeness, limit: nearLimit });
+
+const NearOutput: z.ZodType<{ near: NearCopy[] }> = z.object({
+  near: z.array(
+    place.extend({
+      likeness: z.number(),
+      commonNodes: z.number().describe("The syntax nodes of the common statements"),
+      added: z.number().describe("The statements that this function has and the asked one does not"),
+      removed: z.number().describe("The statements that the asked function has and this one does not"),
+    }),
+  ),
+});
+
+const NearPairsInput = z.object({ minLikeness, limit: nearLimit });
+
+interface NearPairsValue {
+  pairs: (Omit<NearGroupPair, "firstPlaces" | "secondPlaces"> & { firstPlaces: FunctionPlace[]; secondPlaces: FunctionPlace[] })[];
+}
+
+const NearPairsOutput: z.ZodType<NearPairsValue> = z.object({
+  pairs: z.array(
+    z.object({
+      likeness: z.number(),
+      commonNodes: z.number(),
+      onlyFirst: z.number().describe("The statements that only the first functions have"),
+      onlySecond: z.number().describe("The statements that only the second functions have"),
+      firstPlaces: z.array(place).describe("The functions with one shape. The answer gives at most 5"),
+      secondPlaces: z.array(place),
+    }),
+  ),
+});
+
 const HomesInput = z.object({
   area: z.string().optional().describe("Only this area of the map of homes, for example statistics"),
   limit: z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most copies to give for each area. The default is 20"),
@@ -276,6 +312,23 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(CopiesOutput)
       .meta(meta("Give the copies of one function in all repositories at one clone level"))
       .handler(async (input) => ({ copies: (await copiesOf(q, input, input.level ?? "renamed")).slice(0, TOOL_ROW_LIMIT) }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "near"])
+      .input(NearInput)
+      .output(NearOutput)
+      .meta(meta("Give the near copies of one function in all repositories: functions that differ from it by some statements"))
+      .handler(async (input) => ({ near: await nearCopiesOf(q, input, { minLikeness: input.minLikeness, limit: input.limit ?? 50 }) }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "nearPairs"])
+      .input(NearPairsInput)
+      .output(NearPairsOutput)
+      .meta(meta("Give the pairs of near copies outside tests in all repositories, the most common code first"))
+      .handler(async (input) => {
+        const pairs = await nearClones(q, { minLikeness: input.minLikeness, limit: input.limit ?? 50 });
+        return { pairs: pairs.map((pair) => ({ ...pair, firstPlaces: pair.firstPlaces.slice(0, 5), secondPlaces: pair.secondPlaces.slice(0, 5) })) };
+      })
       .build(),
     createProcedure()
       .path(["atlas", "homes"])

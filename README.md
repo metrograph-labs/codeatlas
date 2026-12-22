@@ -65,6 +65,8 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.repos` | Each repository of the catalog, with the commit and the time of its scan. |
 | `atlas.find` | The functions with a name, their copies at each clone level, and the home of the name. |
 | `atlas.copies` | The copies of one function at one clone level. |
+| `atlas.near` | The near copies of one function: the functions that differ from it by some statements. |
+| `atlas.nearPairs` | The pairs of near copies in all repositories, the most common code first. |
 | `atlas.homes` | The functions outside their homes of the map of homes. |
 | `atlas.importers` | Each import of a specifier. |
 | `atlas.rescan` | A new scan of one repository of the catalog from a local clone. Only new blobs are parsed. |

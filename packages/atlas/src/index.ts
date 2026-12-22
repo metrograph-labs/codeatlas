@@ -40,7 +40,10 @@ export { buildCorpus, corpusMarkdown, corpusOfRepo, countRepo, kindOf, lineCount
 export type { Corpus, CorpusFile, FileKind, KindCount, RepoCorpus } from "./corpus.ts";
 export { calleeText, cognitiveOf, commentsOf, complexityOf, factsOf, syntaxOf, typeShapeOf, FACTS_VERSION } from "./facts.ts";
 export type { CallSiteFact, ExportFact, FileFacts, FunctionFact, GlobalFact, GlobalUse, ImportFact, ImportKind, MarkerFact, MarkerKind, SymbolFact, SymbolKind, Syntax } from "./facts.ts";
-export { cloneHashes, literalText, typeHash } from "./hashes.ts";
+export { cloneHashes, literalText, statementHashes, typeHash } from "./hashes.ts";
+export type { StatementHash } from "./hashes.ts";
+export { likenessOf, nearClones, nearCopiesOf, nearPairs, statementsOf, statementText, NEAR_MIN_LIKENESS, NEAR_MIN_STATEMENTS } from "./near.ts";
+export type { Likeness, NearCopy, NearGroupPair, NearOptions, NearPair } from "./near.ts";
 export type { CloneHashes } from "./hashes.ts";
 export { cacheOf, factsKey, factsOfRepo, treeOf } from "./blobs.ts";
 export type { BlobFacts, FactsCache, FactsLine, FileRecord, ScanCounts, TreeEntry } from "./blobs.ts";

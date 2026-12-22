@@ -29,12 +29,12 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 | --- | --- | --- | --- |
 | CA23 | later: first entry 11-30 | P2 | The automation ledger: each month, the judgment task with the most volume goes into the parser |
 | CA12 | later: an owner sample of 50 gives a home precision of 0.28, a human sample is next | P1 | A hand-labeled sample, for the precision and recall of each judgment category |
-| CA6 | later | P3 | Near copies: functions with one shape after small edits (type-3 clones) |
 
 ## Done
 
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
+| CA6 | done 2026-12-22 | P3 | Near copies: functions with one shape after small edits (type-3 clones). The catalog keeps the statements of each function, and two tools give the near copies |
 | CA28 | done 2026-11-09 | P1 | The template passes its own rule `coverage-provider`: each package with Vitest tests has `@vitest/coverage-v8` at the range of Vitest |
 | CA24 | done 2026-11-09 | P1 | The fan-out passes its precision check: 194 of 200 agree with `typescript-eslint` |
 | CA11 | done 2026-11-09 | P2 | Layer 1, more sources: coverage from the CI artifacts, dependency versions, template drift with the gate of the pin age (p90 at most 3 days), conventions breaks |

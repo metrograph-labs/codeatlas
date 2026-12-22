@@ -5,6 +5,7 @@ import { factsOfRepo } from "./blobs.ts";
 import { queryOf } from "./query.ts";
 import { Catalog, readOnlyCatalog } from "./store.ts";
 import { GitRepos } from "./testing/git-repo.ts";
+import type { FunctionPlace } from "./queries.ts";
 import { atlasTools, type FoundFunction } from "./tools.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,8 +18,12 @@ afterAll(() => repos.removeAll());
 const fn = (name: string, v: string): string =>
   `export function ${name}(${v}: number[]) { const s = [...${v}].sort((x, y) => x - y); return s.length === 0 ? 0 : s[Math.floor(s.length / 2)]; }\n`;
 
+/** A function with a log of the total after `guard`, a list of statements. */
+const load = (name: string, guard: string): string =>
+  `export function ${name}(rows: number[]) { ${guard} let total = 0; for (const row of rows) { if (row > 0) total += row * 2; } const mean = total / rows.length; return { total, mean, rows: rows.slice(0, 10) }; }\n`;
+
 const roots = {
-  app: repos.with({ "src/stats.ts": `${fn("median", "values")}${fn("medianOf", "xs")}`, "src/stats.test.ts": fn("median", "values"), "src/db.ts": 'import { DatabaseSync } from "node:sqlite";\nexport const d = DatabaseSync;\n' }),
+  app: repos.with({ "src/near.ts": `${load("load", "")}${load("loadSafe", "if (rows.length === 0) return null;")}`, "src/stats.ts": `${fn("median", "values")}${fn("medianOf", "xs")}`, "src/stats.test.ts": fn("median", "values"), "src/db.ts": 'import { DatabaseSync } from "node:sqlite";\nexport const d = DatabaseSync;\n' }),
   tool: repos.with({ "src/m.ts": fn("median", "list") }),
 };
 const folder = mkdtempSync(join(tmpdir(), "codeatlas-tools-"));
@@ -39,7 +44,7 @@ describe("the tools of agents", () => {
   it("gives the repositories of the catalog", async () => {
     expect(await call(["atlas", "repos"], {})).toEqual({
       repos: [
-        { repo: "app", commit: "c0", scannedAt: "2026-11-08T00:00:00Z", files: 3 },
+        { repo: "app", commit: "c0", scannedAt: "2026-11-08T00:00:00Z", files: 4 },
         { repo: "tool", commit: "c0", scannedAt: "2026-11-08T00:00:00Z", files: 1 },
       ],
     });
@@ -70,6 +75,14 @@ describe("the tools of agents", () => {
     expect(await call(["atlas", "importers"], { specifier: "node:sqlite" })).toMatchObject({ importers: [{ repo: "app", path: "src/db.ts", line: 1 }] });
   });
 
+  it("gives the near copies of a function, and the pairs of near copies", async () => {
+    const { near } = await call<{ near: { name: string; added: number; removed: number }[] }>(["atlas", "near"], { repo: "app", path: "src/near.ts", name: "load" });
+    expect(near.map((n) => [n.name, n.added, n.removed])).toEqual([["loadSafe", 2, 0]]);
+    const { pairs } = await call<{ pairs: { firstPlaces: FunctionPlace[]; secondPlaces: FunctionPlace[] }[] }>(["atlas", "nearPairs"], {});
+    expect(pairs.map((p) => [p.firstPlaces.map((f) => f.name), p.secondPlaces.map((f) => f.name)])).toEqual([[["load"], ["loadSafe"]]]);
+    await expect(call(["atlas", "nearPairs"], { minLikeness: 0 })).rejects.toThrow();
+  });
+
   it("gives the copies of each home with a limit", async () => {
     const { homes } = await call<{ homes: { area: string; copies: unknown[]; more: number }[] }>(["atlas", "homes"], { area: "statistics", limit: 1 });
     expect(homes.map((h) => [h.area, h.copies.length, h.more])).toEqual([["statistics", 1, 2]]);
@@ -81,7 +94,7 @@ describe("the tools of agents", () => {
 
   it("serves each tool over MCP, and each one changes nothing", () => {
     const host = createMcpHost({ modules: [tools.module], surface: { namespaces: ["atlas"] }, readOnly: true, name: "codeatlas", version: "0.1.0" });
-    expect(host.tools().map((t) => t.name).sort()).toEqual(["atlas.copies", "atlas.find", "atlas.homes", "atlas.importers", "atlas.repos"]);
+    expect(host.tools().map((t) => t.name).sort()).toEqual(["atlas.copies", "atlas.find", "atlas.homes", "atlas.importers", "atlas.near", "atlas.nearPairs", "atlas.repos"]);
   });
 
   it("opens the catalog to read only", () => {
