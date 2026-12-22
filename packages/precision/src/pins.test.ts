@@ -23,7 +23,7 @@ function clones(): { readonly dir: string; readonly commit: (repo: string, day: 
   const gitAt = (day: number, repo: string, ...args: string[]): string =>
     execFileSync("git", ["-C", join(dir, repo), "-c", "user.name=atlas", "-c", "user.email=atlas@example.com", "-c", "core.autocrlf=false", ...args], {
       encoding: "utf8",
-      env: { ...process.env, GIT_AUTHOR_DATE: dayText(day), GIT_COMMITTER_DATE: dayText(day) },
+      env: { ...process.env, GIT_AUTHOR_DATE: isoOfDay(day), GIT_COMMITTER_DATE: isoOfDay(day) },
     });
   const commit = (repo: string, day: number, files: Readonly<Record<string, string>>): string => {
     const root = join(dir, repo);
@@ -34,13 +34,13 @@ function clones(): { readonly dir: string; readonly commit: (repo: string, day: 
     }
     git(repo, "init", "-q", "-b", "main");
     git(repo, "add", "-A");
-    gitAt(day, repo, "commit", "-q", "--allow-empty", "-m", dayText(day));
+    gitAt(day, repo, "commit", "-q", "--allow-empty", "-m", isoOfDay(day));
     return git(repo, "rev-parse", "HEAD").trim();
   };
   return { dir, commit, git, gitAt };
 }
 
-const dayText = (day: number): string => new Date(Date.UTC(2026, 10, 1) + day * 86_400_000).toISOString();
+const isoOfDay = (day: number): string => new Date(Date.UTC(2026, 10, 1) + day * 86_400_000).toISOString();
 const CI = ".github/workflows/reusable-ci.yml";
 const OTHER = ".github/workflows/reusable-other.yml";
 const SETUP = ".github/actions/setup/action.yml";
@@ -54,7 +54,7 @@ describe("pinDriftReader", () => {
   const B = commit("template", 2, { [SETUP]: "runs: 2\n" });
   const C = commit("template", 3, { [SETUP]: "runs: 3\n", [OTHER]: "jobs: { a: {} }\n" });
   const D = commit("template", 4, { [OTHER]: "jobs: {}\n" });
-  const read = pinDriftReader(dir, { repo: "template", at: dayText(10.5), commit: D });
+  const read = pinDriftReader(dir, { repo: "template", at: isoOfDay(10.5), commit: D });
   const daysOf = (name: string, files: Record<string, string>): number | undefined => {
     commit(name, 5, files);
     return read.ofRepo(name);
@@ -87,9 +87,9 @@ describe("the check of the pin drift", () => {
     const r = random("pin-drift");
     const { dir, commit, git, gitAt } = clones();
     const files = [CI, OTHER, SETUP, ".github/actions/cache/action.yml"];
-    const textOf = (path: string): string => (path === CI ? caller("./.github/actions/setup") : path === SETUP ? "runs:\n  steps:\n    - uses: ./.github/actions/cache\n" : "");
-    const change = (): Record<string, string> => Object.fromEntries(r.sample(files, r.int(1, 2)).map((path) => [path, `${textOf(path)}# ${r.int(1, 3)}\n`]));
-    const refs = [commit("template", 0, Object.fromEntries(files.map((path) => [path, textOf(path)])))];
+    const fixtureText = (path: string): string => (path === CI ? caller("./.github/actions/setup") : path === SETUP ? "runs:\n  steps:\n    - uses: ./.github/actions/cache\n" : "");
+    const change = (): Record<string, string> => Object.fromEntries(r.sample(files, r.int(1, 2)).map((path) => [path, `${fixtureText(path)}# ${r.int(1, 3)}\n`]));
+    const refs = [commit("template", 0, Object.fromEntries(files.map((path) => [path, fixtureText(path)])))];
     for (let day = 1; day <= 12; day++) {
       const side = r.chance(0.3);
       if (side) git("template", "switch", "-q", "-c", `side-${day}`);
@@ -104,7 +104,7 @@ describe("the check of the pin drift", () => {
     for (const name of names) commit(name, 13, workflow(...Array.from({ length: r.int(1, 3) }, () => pin(r.pick([CI, OTHER, ".github/actions/setup"]), r.pick(refs)))));
 
     const db = join(dir, "catalog.sqlite");
-    const at = dayText(20.25);
+    const at = isoOfDay(20.25);
     const catalog = new Catalog(db);
     const put = (name: string): string => {
       const facts = factsOfRepo(name, join(dir, name), catalog);
