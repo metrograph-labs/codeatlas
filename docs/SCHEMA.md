@@ -263,6 +263,7 @@ The scan starts each rule of `@mark1russell7/conventions` on the checkout of eac
 The command `codeatlas coverage` reads the coverage of the tests from the CI artifacts of each repository.
 
 - An artifact counts when its name starts with `coverage`. The template standard is the artifact `coverage` of the action `coverage`.
+- The command reads the newest 100 artifacts. If they have no such artifact of `main`, it asks for the name `coverage` only.
 - The command takes the run of the commit of the snapshot on `main`. If that run has no artifact, it takes the newest run of `main`.
 - The table `coverage_run` has the run, its commit, its artifacts, and the count of the report keys that match no file.
 - The table `coverage_file` has the statements, branches, functions and lines of each file, from `coverage-summary.json`.

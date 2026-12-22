@@ -56,7 +56,8 @@ export interface ArtifactInfo {
 
 /** The access to the CI artifacts. The default uses the GitHub CLI. Tests give a fake. */
 export interface ArtifactSource {
-  artifacts(repo: string): Promise<ArtifactInfo[]>;
+  /** This method gives the newest artifacts of the repository, 100 or fewer. With `name`, it gives only the artifacts with that name. */
+  artifacts(repo: string, name?: string): Promise<ArtifactInfo[]>;
   /** This method writes the artifact `name` of the run `runId` into the folder `dir`. */
   download(repo: string, runId: number, name: string, dir: string): Promise<void>;
 }
@@ -72,8 +73,9 @@ export function ghArtifacts(owners: ReadonlyMap<string, string>): ArtifactSource
     return `${owner}/${repo}`;
   };
   return {
-    async artifacts(repo) {
-      const out = await gh(["api", `repos/${full(repo)}/actions/artifacts?per_page=100`, "--jq", ".artifacts"]);
+    async artifacts(repo, name) {
+      const filter = name === undefined ? "" : `&name=${encodeURIComponent(name)}`;
+      const out = await gh(["api", `repos/${full(repo)}/actions/artifacts?per_page=100${filter}`, "--jq", ".artifacts"]);
       const rows = JSON.parse(out) as { name: string; expired: boolean; created_at: string; workflow_run: { id: number; head_branch: string; head_sha: string } }[];
       return rows.map((a) => ({ name: a.name, runId: a.workflow_run.id, branch: a.workflow_run.head_branch, commit: a.workflow_run.head_sha, createdAt: a.created_at, expired: a.expired }));
     },
@@ -179,12 +181,18 @@ export function coverageOfDir(dir: string, paths: ReadonlySet<string>): { files:
   return { files: [...files.values()].sort(byPath), functions: [...functions.values()].sort((x, y) => byPath(x, y) || x.line - y.line), unmatched };
 }
 
+/** The name of the coverage artifact of the template standard. */
+const STANDARD_ARTIFACT = "coverage";
+
 /**
  * This function gives the coverage of one repository: it chooses a CI run, downloads its coverage artifacts into
  * `dir`, and reads them. It gives undefined for a repository with no coverage artifact on `main`.
+ *
+ * The branches of a busy repository can fill the list of the newest artifacts. Then the function asks one more time,
+ * for the artifacts with the standard name only.
  */
 export async function coverageOfRepo(source: ArtifactSource, repo: string, commit: string | null, paths: ReadonlySet<string>, dir: string): Promise<CoverageRun | undefined> {
-  const run = coverageRunOf(await source.artifacts(repo), commit);
+  const run = coverageRunOf(await source.artifacts(repo), commit) ?? coverageRunOf(await source.artifacts(repo, STANDARD_ARTIFACT), commit);
   if (run === undefined) return undefined;
   for (const name of run.names) {
     const target = join(dir, name);

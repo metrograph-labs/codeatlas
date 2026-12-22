@@ -71,6 +71,32 @@ describe("the coverage of a repository", () => {
     },
   };
 
+  it("asks for the standard name when other branches fill the list of the newest artifacts", async () => {
+    const asked: (string | undefined)[] = [];
+    const busy: ArtifactSource = {
+      ...source,
+      async artifacts(_repo, name) {
+        asked.push(name);
+        if (name === undefined) return Array.from({ length: 100 }, (_, i) => artifact("test-report", 100 + i, "f0", "2026-11-09T00:00:00Z", "feat/x"));
+        return [artifact("coverage", 7, "c0", "2026-11-08T07:00:00Z")];
+      },
+    };
+    const dir = mkdtempSync(join(tmpdir(), "coverage-"));
+    dirs.push(dir);
+    const run = await coverageOfRepo(busy, "app", "c9", new Set(["src/math.ts"]), dir);
+    expect([run?.runId, run?.commit, run?.functions.length, asked]).toEqual([7, "c0", 2, [undefined, "coverage"]]);
+  });
+
+  it("asks one time when the list has the artifact, and two times when no artifact exists", async () => {
+    const asked: string[] = [];
+    const counted: ArtifactSource = { ...source, artifacts: (repo, name) => (asked.push(`${repo} ${name ?? "all"}`), source.artifacts(repo, name)) };
+    const dir = mkdtempSync(join(tmpdir(), "coverage-"));
+    dirs.push(dir);
+    expect((await coverageOfRepo(counted, "app", "c0", new Set(["src/math.ts"]), dir))?.runId).toBe(7);
+    expect(await coverageOfRepo(counted, "empty", "c0", new Set(), dir)).toBeUndefined();
+    expect(asked).toEqual(["app all", "empty all", "empty coverage"]);
+  });
+
   it("reads the measures of each file and the hits of each function, and counts the unknown keys", async () => {
     const dir = mkdtempSync(join(tmpdir(), "coverage-"));
     dirs.push(dir);
