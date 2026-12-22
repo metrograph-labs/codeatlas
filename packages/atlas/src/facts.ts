@@ -10,7 +10,7 @@ import { isNode, type AstNode } from "./shape.ts";
 import { tokenLines, tokensInLines } from "./tokens.ts";
 
 /** The version of the facts. A new version makes the catalog read each blob again. */
-export const FACTS_VERSION: string = "facts/6";
+export const FACTS_VERSION: string = "facts/7";
 
 export type SymbolKind = "function" | "method" | "class" | "variable" | "type" | "interface" | "enum" | "namespace";
 

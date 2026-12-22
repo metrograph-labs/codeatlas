@@ -125,7 +125,7 @@ A declaration of a file: a function, a method, a class, a variable, a type, an i
 | `type_hash` | text | Only for a type or an interface: the hash of its members, sorted by name. |
 | `cognitive` | integer | The cognitive complexity of the body, as the rule of SonarJS 4 counts it. Only a run of `&&` adds 1, not `||` or `??`. A nested function counts for itself. Since `facts/3`. |
 | `tokens` | integer or null | The size: the tokens that start in the lines of the function. Refer to [Tokens](#tokens). Since `facts/4`. |
-| `statements` | text or null | The hash and the nodes of each statement, for the [near copies](#near-copies). Null for a function with fewer than 40 nodes or 4 statements. Since `facts/6`. |
+| `statements` | text or null | The hash and the nodes of each statement, for the [near copies](#near-copies). Null for a function with fewer than 40 nodes or 4 statements. Since `facts/7`. |
 
 ### `export`
 
