@@ -3,6 +3,7 @@
  * depend only on the bytes of the file, so the git blob id of the file is their key. A rescan reads only new blobs.
  */
 import { parseSync } from "@swc/core";
+import { CallResolver, memberNameOf, unwrapValue, type CallNode, type Decl, type DeclScope, type Self } from "./calls.ts";
 import { formulaOf, type FormulaFact } from "./formulas.ts";
 import { cloneHashes, statementHashes, typeHash, type StatementHash } from "./hashes.ts";
 import { lineOf, lineStarts, packageOf } from "./scan.ts";
@@ -10,7 +11,7 @@ import { isNode, type AstNode } from "./shape.ts";
 import { tokenLines, tokensInLines } from "./tokens.ts";
 
 /** The version of the facts. A new version makes the catalog read each blob again. */
-export const FACTS_VERSION: string = "facts/7";
+export const FACTS_VERSION: string = "facts/8";
 
 export type SymbolKind = "function" | "method" | "class" | "variable" | "type" | "interface" | "enum" | "namespace";
 
@@ -28,6 +29,8 @@ export interface SymbolFact {
   readonly fn: FunctionFact | null;
   /** Only for a type or an interface: the hash of its members, sorted by name. */
   readonly typeHash: string | null;
+  /** How a call reaches the declaration (`SlotKind`), with the target that `fan-in.ts` follows. It is null when no call can. */
+  readonly slot: string | null;
 }
 
 /** The facts of a function or a method. */
@@ -90,6 +93,8 @@ export interface CallSiteFact {
   readonly callee: string;
   readonly isNew: boolean;
   readonly line: number;
+  /** The declaration of the callee (`targetText` of `calls.ts`), or null when the syntax of the file does not give it. */
+  readonly target: string | null;
 }
 
 /** The use of a name of the global scope: the callee of `new`, the callee of a call, the operand of `typeof`, or another use. */
@@ -124,9 +129,23 @@ export interface FileFacts {
   readonly markers: readonly MarkerFact[];
   /** The expressions inside functions with 2 or more arithmetic operators (`formulas.ts`). */
   readonly formulas: readonly FormulaFact[];
-  /** The names of the global scope that the file uses, one for each name and use, sorted by name and then use (`globalsOf`). */
+  /** The names of the global scope that the file uses, one for each name and use, sorted by name and then use (`scopesOf`). */
   readonly globals: readonly GlobalFact[];
 }
+
+/**
+ * How a call reaches a declaration. The slot of a symbol starts with one of these words.
+ *
+ * - `name`: a function that a name holds: a declaration, or the first value of a variable.
+ * - `instance`, `static`: a function in a member of a class. `private`: a function in a member with a `#` name.
+ * - `constructor`: the constructor of a class, with a body.
+ * - `object <name>`: a function in a property of the object that the variable `<name>` holds. `object` alone: another object.
+ * - `assigned`: a function that an assignment gives to a name or a member.
+ * - `class <target>`: a class, with the target of its base class. `class -`: a class with no base in the repository.
+ * - `value <target>`: an exported variable, with the target of its value.
+ * - `opaque`: a type alias. `none`: an interface.
+ */
+export type SlotKind = "name" | "instance" | "static" | "private" | "constructor" | "object" | "assigned" | "class" | "value" | "opaque" | "none";
 
 const FUNCTIONS: ReadonlySet<string> = new Set([
   "FunctionDeclaration",
@@ -284,6 +303,9 @@ export function factsOf(file: string, text: string): FileFacts {
   const formulas: FormulaFact[] = [];
   const formulaKeys = new Set<string>();
   const exportedNodes = new Map<unknown, string | null>();
+  // The nodes of the symbols and of the calls, for the declarations of `calls.ts`
+  const symbolNodes: AstNode[] = [];
+  const callNodes: AstNode[] = [];
 
   const unique = (frame: Frame, name: string): string => {
     const count = (frame.seen.get(name) ?? 0) + 1;
@@ -330,7 +352,8 @@ export function factsOf(file: string, text: string): FileFacts {
 
   const pushSymbol = (frame: Frame, name: string, kind: SymbolKind, node: AstNode, exported: boolean, fn: FunctionFact | null, hash: string | null): string => {
     const qualifiedName = unique(frame, name);
-    symbols.push({ qualifiedName, name, kind, parent: frame.qualifiedName, line: at(node), endLine: at(node, true), exported, fn, typeHash: hash });
+    symbols.push({ qualifiedName, name, kind, parent: frame.qualifiedName, line: at(node), endLine: at(node, true), exported, fn, typeHash: hash, slot: null });
+    symbolNodes.push(node);
     return qualifiedName;
   };
 
@@ -423,7 +446,8 @@ export function factsOf(file: string, text: string): FileFacts {
       } else {
         const text = calleeText(callee);
         if (text === "require" && args[0]?.expression?.type === "StringLiteral") addImport(String(args[0].expression["value"]), "require", [{ imported: "*", local: "" }], at(node));
-        callSites.push({ ordinal: callSites.length, caller, callee: text, isNew: node.type === "NewExpression", line: at(node) });
+        callSites.push({ ordinal: callSites.length, caller, callee: text, isNew: node.type === "NewExpression", line: at(node), target: null });
+        callNodes.push(node);
         // A function given to a call gets a name from the call: it("does x", () => ...) gives `it("does x")`
         const label = args.find((arg) => arg.expression?.type === "StringLiteral")?.expression;
         nextHint = label === undefined ? `${text}()` : `${text}(${JSON.stringify(String(label["value"]).slice(0, 60))})`;
@@ -474,17 +498,44 @@ export function factsOf(file: string, text: string): FileFacts {
     }
   }
 
+  const { globals, declarations } = scopesOf(module.body, at);
+  const names = new Map<AstNode, string>([...declarations.objects, ...symbolNodes.map((node, i): [AstNode, string] => [node, symbols[i]?.qualifiedName ?? ""])]);
+  const resolver = new CallResolver(names);
+  const scopeOfCall = new Map(declarations.calls.map((call) => [call.node, call]));
+  const placedSymbols = symbols.map((symbol, i): SymbolFact => ({ ...symbol, slot: slotOf(symbolNodes[i] as AstNode, declarations, resolver, names) }));
+
   const byLine = <T extends { readonly line: number }>(a: T, b: T): number => a.line - b.line;
   return {
     version: FACTS_VERSION,
-    symbols: symbols.sort((a, b) => a.line - b.line || compare(a.qualifiedName, b.qualifiedName)),
+    symbols: placedSymbols.sort((a, b) => a.line - b.line || compare(a.qualifiedName, b.qualifiedName)),
     imports,
     exports: exports.sort((a, b) => compare(a.name, b.name) || compare(a.from ?? "", b.from ?? "")),
-    callSites,
+    callSites: callSites.map((site, i) => {
+      const call = scopeOfCall.get(callNodes[i] as AstNode);
+      return call === undefined ? site : { ...site, target: resolver.target(call) };
+    }),
     markers: markers.sort((a, b) => byLine(a, b) || compare(a.kind, b.kind)),
     formulas: formulas.sort((a, b) => byLine(a, b) || compare(a.hash, b.hash)),
-    globals: globalsOf(module.body, at),
+    globals,
   };
+}
+
+/** This function gives the slot of a symbol (`SlotKind`) from the walk of the scopes. */
+function slotOf(node: AstNode, declarations: Declarations, resolver: CallResolver, names: ReadonlyMap<AstNode, string>): string | null {
+  const place = declarations.places.get(node);
+  if (place === undefined) return null;
+  switch (place.kind) {
+    case "class":
+      return `class ${resolver.baseText(node, place.scope) ?? "?"}`;
+    case "value":
+      return `value ${resolver.valueText(place.decl) ?? "?"}`;
+    case "object": {
+      const holder = place.holder === undefined ? undefined : names.get(place.holder);
+      return holder === undefined ? "object" : `object ${holder}`;
+    }
+    default:
+      return place.kind;
+  }
 }
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -528,10 +579,11 @@ const ASSIGNS: ReadonlySet<string> = new Set(["=", "||=", "??="]);
 const WRAPPERS: ReadonlySet<string> = new Set(["ParenthesisExpression", "TsNonNullExpression", "TsAsExpression", "TsSatisfiesExpression", "TsTypeAssertion", "TsConstAssertion", "TsInstantiation"]);
 
 /** One scope of a file. A scope that hoists (a module, a function, a namespace or a static block) holds the `var` and function declarations. */
-interface Scope {
+interface Scope extends DeclScope {
   readonly parent: Scope | null;
   readonly hoists: boolean;
-  readonly names: Set<string>;
+  readonly names: Map<string, Decl>;
+  readonly types: Map<string, Decl>;
   /** The values that the code gives to a name of the scope. A name with no value that the walk can follow has the value `null`. */
   readonly values: Map<string, BoundValue[]>;
 }
@@ -551,8 +603,28 @@ interface NameUse {
   readonly via: string | undefined;
 }
 
+/** The place of a declaration, for the slot of its symbol. */
+type Place =
+  | { readonly kind: "name" | "instance" | "static" | "private" | "constructor" | "assigned" | "opaque" | "none" }
+  | { readonly kind: "object"; readonly holder: AstNode | undefined }
+  | { readonly kind: "class"; readonly scope: DeclScope }
+  | { readonly kind: "value"; readonly decl: Decl & { readonly kind: "variable" } };
+
+/** The declarations of a file: the calls with their scopes, the place of each declaration, and the name of the variable of each object. */
+interface Declarations {
+  readonly calls: readonly CallNode[];
+  readonly places: ReadonlyMap<AstNode, Place>;
+  readonly objects: ReadonlyMap<AstNode, string>;
+}
+
+/** What the walk of the scopes does at one type of node. */
+type Walk = (node: AstNode, scope: Scope, use: GlobalUse) => void;
+
+const OPAQUE: Decl = { kind: "opaque" };
+
 /**
- * This function gives the names of the global scope that the items of a module use. The walk keeps the bindings of each
+ * This function walks the scopes of a module. It gives the declarations of the module (`Declarations`), and the names of
+ * the global scope that the items of a module use. The walk keeps the bindings of each
  * scope and each use of a name. After the walk, a use is global when no scope that holds it binds the name. Thus a
  * `var` or a function that the code uses before its declaration is bound.
  *
@@ -561,9 +633,12 @@ interface NameUse {
  * alias or no object. One or more of the values is a global object. The parameter of a function that the code calls in
  * place gets the value of its argument.
  */
-function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
+function scopesOf(body: unknown, at: (node: AstNode) => number): { readonly globals: GlobalFact[]; readonly declarations: Declarations } {
   const uses: NameUse[] = [];
-  const scopeOf = (parent: Scope | null, hoists: boolean, names: readonly string[] = []): Scope => ({ parent, hoists, names: new Set(names), values: new Map() });
+  const calls: CallNode[] = [];
+  const places = new Map<AstNode, Place>();
+  const objects = new Map<AstNode, string>();
+  const scopeOf = (parent: Scope | null, hoists: boolean, names: readonly string[] = [], self?: Self): Scope => ({ parent, hoists, names: new Map(names.map((name) => [name, OPAQUE])), types: new Map(), values: new Map(), self });
   const hoisted = (scope: Scope): Scope => {
     let current = scope;
     while (!current.hoists && current.parent !== null) current = current.parent;
@@ -574,8 +649,33 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
   };
   const nameOf = (node: unknown): string | undefined => (isNode(node) && node.type === "Identifier" ? String(node["value"]) : undefined);
   const nodes = (value: unknown): readonly AstNode[] => (Array.isArray(value) ? value.filter(isNode) : []);
-  const bind = (scope: Scope, name: string | undefined): void => {
-    if (name !== undefined) scope.names.add(name);
+  const bind = (scope: Scope, name: string | undefined, decl: Decl = OPAQUE): void => {
+    if (name === undefined) return;
+    // The signatures of an overload have no body: the implementation is the declaration
+    if (decl.kind === "function" && !isNode(decl.node["body"]) && scope.names.has(name)) return;
+    scope.names.set(name, decl);
+    if (decl.kind === "class" || decl.kind === "import" || decl.kind === "opaque") scope.types.set(name, decl);
+  };
+  const place = (node: unknown, value: Place): void => {
+    if (isNode(node)) places.set(node, value);
+  };
+  const isFunction = (node: unknown): node is AstNode => isNode(node) && (node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression");
+  /** The first value of a variable: a function gets the slot `name`, and the functions of an object get the object as their holder. */
+  const placeValue = (init: unknown, name: string | undefined, decl: Decl | undefined, inner = false): void => {
+    const value = unwrapValue(init);
+    if (isFunction(value)) place(value, { kind: "name" });
+    else if (isNode(value) && value.type === "ObjectExpression") {
+      const typed = decl?.kind === "variable" && (isNode(decl.type) || unwrapValue(init, false) !== value);
+      // Two functions can each have a variable of one name, so a variable of an inner scope has its line in the name
+      if (name !== undefined && !typed) objects.set(value, inner ? `${name}@${at(value)}` : name);
+    }
+  };
+  /** The functions in the properties of an object. */
+  const placeProperties = (node: AstNode): void => {
+    for (const property of nodes(node["properties"])) {
+      const value = property.type === "KeyValueProperty" ? unwrapValue(property["value"]) : property;
+      if (isFunction(value) || property.type === "MethodProperty") place(value, { kind: "object", holder: node });
+    }
   };
   const give = (scope: Scope, name: string, value: BoundValue): void => {
     const values = scope.values.get(name);
@@ -597,22 +697,29 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
     return isNode(expression) && expression.type === "StringLiteral" ? String(expression["value"]) : undefined;
   };
 
+  /** The name of a pattern: a declaration of `into`, or a use when the pattern is the target of an assignment. */
+  const patternName = (node: AstNode, scope: Scope, into: Scope | null, value: BoundValue, init: unknown): void => {
+    const name = String(node["value"]);
+    if (into === null) {
+      refer(name, "read", node, scope);
+      assigned.push({ name, scope, value });
+      return;
+    }
+    const decl: Decl = { kind: "variable", type: node["typeAnnotation"], init, scope };
+    bind(into, name, decl);
+    give(into, name, value);
+    placeValue(init, name, decl, into.parent !== null);
+  };
+
   /**
    * A pattern binds its names in `into`. With no `into`, the pattern is the target of an assignment, and each name in it
    * is a use. Only a pattern that is one name gets the value.
    */
-  const pattern = (node: unknown, scope: Scope, into: Scope | null, value: BoundValue = null): void => {
+  const pattern = (node: unknown, scope: Scope, into: Scope | null, value: BoundValue = null, init?: unknown): void => {
     if (!isNode(node)) return;
     switch (node.type) {
       case "Identifier":
-        if (into === null) {
-          refer(String(node["value"]), "read", node, scope);
-          assigned.push({ name: String(node["value"]), scope, value });
-        } else {
-          into.names.add(String(node["value"]));
-          give(into, String(node["value"]), value);
-        }
-        return;
+        return patternName(node, scope, into, value, init);
       case "ArrayPattern":
         for (const element of (node["elements"] as readonly unknown[] | undefined) ?? []) pattern(element, scope, into);
         return;
@@ -631,7 +738,7 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
         pattern(node["argument"], scope, into);
         return;
       case "AssignmentPattern":
-        pattern(node["left"], scope, into);
+        pattern(node["left"], scope, into, null, into === null ? undefined : node["right"]);
         walk(node["right"], scope);
         return;
       case "Parameter":
@@ -645,10 +752,22 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
     }
   };
 
+  /** The type parameters of a function or a class hide the types with their names. */
+  const typeParameters = (node: AstNode, inner: Scope): void => {
+    const holder = (node["typeParameters"] ?? node["typeParams"]) as AstNode | null | undefined;
+    for (const parameter of nodes(holder?.["parameters"] ?? holder?.["params"])) {
+      const name = nameOf(parameter["name"]);
+      if (name !== undefined) inner.types.set(name, OPAQUE);
+    }
+  };
+
   /** A function: its parameters and its body in a new scope. A function that is not an arrow also binds `arguments`. */
-  const fn = (node: AstNode, scope: Scope, name: string | undefined): void => {
-    const inner = scopeOf(scope, true, name === undefined ? [] : [name]);
-    if (node.type !== "ArrowFunctionExpression") inner.names.add("arguments");
+  const fn = (node: AstNode, scope: Scope, name: string | undefined, self: Self = "unknown"): void => {
+    const arrow = node.type === "ArrowFunctionExpression";
+    const inner = scopeOf(scope, true, [], arrow ? undefined : self);
+    if (name !== undefined) bind(inner, name, { kind: "function", node });
+    if (!arrow) bind(inner, "arguments");
+    typeParameters(node, inner);
     walk(node["decorators"], scope);
     // A function with a name can call itself with other values, so its parameters have no value here
     const call = name === undefined ? called.get(node) : undefined;
@@ -662,14 +781,41 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
   const klass = (node: AstNode, scope: Scope, name: string | undefined): void => {
     walk(node["decorators"], scope);
     walk(node["superClass"], scope);
-    const inner = scopeOf(scope, false, name === undefined ? [] : [name]);
-    for (const member of nodes(node["body"])) {
-      key(member["key"], inner);
-      walk(member["decorators"], inner);
-      if (member.type === "ClassMethod" || member.type === "PrivateMethod") fn(member["function"] as AstNode, inner, undefined);
-      else if (member.type === "Constructor") fn(member, inner, undefined);
-      else if (member.type === "StaticBlock") walk(member["body"], scopeOf(inner, true));
-      else walk(member["value"], inner);
+    place(node, { kind: "class", scope });
+    const inner = scopeOf(scope, false);
+    if (name !== undefined) bind(inner, name, { kind: "class", node });
+    typeParameters(node, inner);
+    for (const member of nodes(node["body"])) classMember(member, inner, { node, isStatic: member["isStatic"] === true || member.type === "StaticBlock", scope });
+  };
+
+  const slotOfMember = (name: string | undefined, isStatic: boolean): "private" | "static" | "instance" => {
+    if (name?.startsWith("#") === true) return "private";
+    return isStatic ? "static" : "instance";
+  };
+
+  /** One member of a class. `self` is the value of `this` in it. */
+  const classMember = (member: AstNode, inner: Scope, self: Exclude<Self, "unknown">): void => {
+    const name = memberNameOf(member["key"]);
+    const slot = slotOfMember(name, self.isStatic);
+    key(member["key"], inner);
+    walk(member["decorators"], inner);
+    switch (member.type) {
+      case "ClassMethod":
+      case "PrivateMethod": {
+        const body = member["function"] as AstNode;
+        if (member["kind"] === "method" && isNode(body["body"])) place(member, { kind: slot });
+        return fn(body, inner, undefined, self);
+      }
+      case "Constructor":
+        if (isNode(member["body"])) place(member, { kind: "constructor" });
+        return fn(member, inner, undefined, self);
+      case "StaticBlock":
+        return walk(member["body"], scopeOf(inner, true, [], self));
+      default: {
+        const value = unwrapValue(member["value"]);
+        if (isFunction(value) && name !== undefined) place(value, { kind: slot });
+        walk(member["value"], scopeOf(inner, false, [], self));
+      }
     }
   };
 
@@ -710,144 +856,191 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
     if (name !== undefined && name !== "this" && (root !== node || !/^[a-z]|-/.test(name))) refer(name, "read", root as AstNode, scope);
   };
 
-  const walk = (node: unknown, scope: Scope, use: GlobalUse = "read"): void => {
-    if (Array.isArray(node)) {
-      for (const item of node) walk(item, scope);
-      return;
+  /** The declarators of a variable declaration. */
+  const declarators = (node: AstNode): readonly AstNode[] => nodes(node["declarations"] ?? node["decls"]);
+  const isDeclaration = (node: unknown): node is AstNode => isNode(node) && (node.type === "VariableDeclaration" || node.type === "UsingDeclaration");
+
+  const variables = (node: AstNode, scope: Scope): void => {
+    const into = node["kind"] === "var" ? hoisted(scope) : scope;
+    for (const declarator of declarators(node)) {
+      // A name with no first value gets its values from the assignments
+      pattern(declarator["id"], scope, into, { expression: declarator["init"], scope }, declarator["init"]);
+      const name = nameOf(declarator["id"]);
+      const decl = name === undefined ? undefined : into.names.get(name);
+      if (decl?.kind === "variable") place(declarator, { kind: "value", decl });
+      walk(declarator["init"], scope);
     }
-    if (!isNode(node)) {
-      if (typeof node === "object" && node !== null) for (const value of Object.values(node)) walk(value, scope);
-      return;
+  };
+
+  /** The name of a loop: each turn of the loop gives it a new value. */
+  const turns = (left: AstNode, inner: Scope): void => {
+    const into = left["kind"] === "var" ? hoisted(inner) : inner;
+    for (const declarator of declarators(left)) {
+      const name = nameOf(declarator["id"]);
+      if (name === undefined) continue;
+      give(into, name, null);
+      bind(into, name);
     }
-    if (NO_USES.has(node.type)) return;
-    if (WRAPPERS.has(node.type)) return walk(node["expression"], scope, use);
-    switch (node.type) {
-      case "Identifier":
-        return refer(String(node["value"]), use, node, scope);
-      case "MemberExpression":
-        return member(node, scope, use);
-      case "SuperPropExpression":
-        return key(node["property"], scope);
-      case "OptionalChainingExpression":
-        return walk(node["base"], scope, use);
-      case "SequenceExpression": {
-        // The callee `(0, fetch)` of compiled code is a call of `fetch`
-        const expressions = (node["expressions"] as readonly unknown[] | undefined) ?? [];
-        expressions.forEach((expression, i) => walk(expression, scope, i === expressions.length - 1 ? use : "read"));
-        return;
+  };
+
+  const loop = (node: AstNode, scope: Scope): void => {
+    const inner = scopeOf(scope, false);
+    const left = node["left"];
+    if (isNode(left) && !isDeclaration(left)) pattern(left, inner, null);
+    else walk(left, inner);
+    if (isDeclaration(left)) turns(left, inner);
+    for (const field of ["init", "test", "update", "right", "body"]) walk(node[field], inner);
+  };
+
+  const importedName = (specifier: AstNode): string => {
+    if (specifier.type === "ImportDefaultSpecifier") return "default";
+    if (specifier.type === "ImportNamespaceSpecifier") return "*";
+    return identName(specifier["imported"]) ?? identName(specifier["local"]) ?? "";
+  };
+
+  const typeName = (node: AstNode, scope: Scope): void => {
+    const name = nameOf(node["id"]);
+    if (name !== undefined && !scope.types.has(name)) scope.types.set(name, { kind: "type", node });
+    place(node, { kind: node.type === "TsInterfaceDeclaration" ? "none" : "opaque" });
+  };
+
+  const call: Walk = (node, scope) => {
+    callInPlace(node, scope);
+    calls.push({ node, scope });
+    walk(node["callee"], scope, node.type === "NewExpression" ? "new" : "call");
+    walk(node["arguments"], scope);
+  };
+  const accessor: Walk = (node, scope) => {
+    key(node["key"], scope);
+    fn((node["function"] as AstNode | undefined) ?? node, scope, undefined);
+  };
+  const block: Walk = (node, scope) => walk(node["stmts"], scopeOf(scope, false));
+  const namespace: Walk = (node, scope) => {
+    // `declare global` has the name `global`, but it binds nothing
+    if (node["global"] !== true) bind(scope, nameOf(node["id"]), { kind: "namespace", node });
+    walk(node["body"], scopeOf(scope, true));
+  };
+
+  /** What the walk does at each type of node. At another type, it goes to the fields of the node. */
+  const walks: Readonly<Record<string, Walk>> = {
+    TsInterfaceDeclaration: typeName,
+    TsTypeAliasDeclaration: typeName,
+    ExportDefaultExpression: (node, scope) => {
+      placeValue(node["expression"], undefined, undefined);
+      fields(node, scope);
+    },
+    Identifier: (node, scope, use) => refer(String(node["value"]), use, node, scope),
+    MemberExpression: member,
+    SuperPropExpression: (node, scope) => key(node["property"], scope),
+    OptionalChainingExpression: (node, scope, use) => walk(node["base"], scope, use),
+    SequenceExpression: (node, scope, use) => {
+      // The callee `(0, fetch)` of compiled code is a call of `fetch`
+      const expressions = (node["expressions"] as readonly unknown[] | undefined) ?? [];
+      expressions.forEach((expression, i) => walk(expression, scope, i === expressions.length - 1 ? use : "read"));
+    },
+    CallExpression: call,
+    NewExpression: call,
+    UnaryExpression: (node, scope) => walk(node["argument"], scope, node["operator"] === "typeof" ? "typeof" : "read"),
+    AssignmentExpression: (node, scope) => {
+      const value = unwrapValue(node["right"]);
+      if (isFunction(value)) place(value, { kind: "assigned" });
+      pattern(node["left"], scope, null, ASSIGNS.has(String(node["operator"])) ? { expression: node["right"], scope } : null);
+      walk(node["right"], scope);
+    },
+    VariableDeclaration: variables,
+    UsingDeclaration: variables,
+    FunctionDeclaration: (node, scope) => {
+      bind(hoisted(scope), nameOf(node["identifier"]), { kind: "function", node });
+      if (isNode(node["body"])) place(node, { kind: "name" });
+      fn(node, scope, undefined);
+    },
+    FunctionExpression: (node, scope) => fn(node, scope, nameOf(node["identifier"])),
+    ArrowFunctionExpression: (node, scope) => fn(node, scope, undefined),
+    ObjectExpression: (node, scope) => {
+      placeProperties(node);
+      walk(node["properties"], scope);
+    },
+    MethodProperty: (node, scope) => {
+      key(node["key"], scope);
+      fn(node, scope, undefined);
+    },
+    GetterProperty: accessor,
+    SetterProperty: accessor,
+    KeyValueProperty: (node, scope) => {
+      key(node["key"], scope);
+      walk(node["value"], scope);
+    },
+    ClassDeclaration: (node, scope) => {
+      bind(scope, nameOf(node["identifier"]), { kind: "class", node });
+      klass(node, scope, nameOf(node["identifier"]));
+    },
+    ClassExpression: (node, scope) => klass(node, scope, nameOf(node["identifier"])),
+    BlockStatement: block,
+    FunctionBody: block,
+    ForStatement: loop,
+    ForInStatement: loop,
+    ForOfStatement: loop,
+    CatchClause: (node, scope) => {
+      const inner = scopeOf(scope, false);
+      pattern(node["param"], inner, inner);
+      walk(node["body"], inner);
+    },
+    SwitchStatement: (node, scope) => {
+      walk(node["discriminant"], scope);
+      walk(node["cases"], scopeOf(scope, false));
+    },
+    LabeledStatement: (node, scope) => walk(node["body"], scope),
+    ImportDeclaration: (node, scope) => {
+      const specifier = String((node["source"] as AstNode)["value"]);
+      for (const one of nodes(node["specifiers"])) bind(scope, nameOf(one["local"]), { kind: "import", specifier, imported: importedName(one) });
+    },
+    ExportDefaultDeclaration: (node, scope) => {
+      // `export default function main() {}` binds `main` in the module
+      const decl = node["decl"];
+      if (isNode(decl)) {
+        const isClass = decl.type === "ClassExpression" || decl.type === "ClassDeclaration";
+        bind(scope, nameOf(decl["identifier"]), { kind: isClass ? "class" : "function", node: decl });
+        if (isFunction(decl)) place(decl, { kind: "name" });
       }
-      case "CallExpression":
-      case "NewExpression":
-        callInPlace(node, scope);
-        walk(node["callee"], scope, node.type === "NewExpression" ? "new" : "call");
-        return walk(node["arguments"], scope);
-      case "UnaryExpression":
-        return walk(node["argument"], scope, node["operator"] === "typeof" ? "typeof" : "read");
-      case "AssignmentExpression":
-        pattern(node["left"], scope, null, ASSIGNS.has(String(node["operator"])) ? { expression: node["right"], scope } : null);
-        return walk(node["right"], scope);
-      case "VariableDeclaration":
-      case "UsingDeclaration": {
-        const into = node["kind"] === "var" ? hoisted(scope) : scope;
-        for (const declarator of nodes(node["declarations"] ?? node["decls"])) {
-          // A name with no first value gets its values from the assignments
-          pattern(declarator["id"], scope, into, { expression: declarator["init"], scope });
-          walk(declarator["init"], scope);
-        }
-        return;
-      }
-      case "FunctionDeclaration":
-        bind(hoisted(scope), nameOf(node["identifier"]));
-        return fn(node, scope, undefined);
-      case "FunctionExpression":
-        return fn(node, scope, nameOf(node["identifier"]));
-      case "ArrowFunctionExpression":
-        return fn(node, scope, undefined);
-      case "MethodProperty":
-        key(node["key"], scope);
-        return fn(node, scope, undefined);
-      case "GetterProperty":
-      case "SetterProperty":
-        key(node["key"], scope);
-        return fn((node["function"] as AstNode | undefined) ?? node, scope, undefined);
-      case "KeyValueProperty":
-        key(node["key"], scope);
-        return walk(node["value"], scope);
-      case "ClassDeclaration":
-        bind(scope, nameOf(node["identifier"]));
-        return klass(node, scope, nameOf(node["identifier"]));
-      case "ClassExpression":
-        return klass(node, scope, nameOf(node["identifier"]));
-      case "BlockStatement":
-      case "FunctionBody":
-        return walk(node["stmts"], scopeOf(scope, false));
-      case "ForStatement":
-      case "ForInStatement":
-      case "ForOfStatement": {
-        const inner = scopeOf(scope, false);
-        const left = node["left"];
-        if (isNode(left) && left.type !== "VariableDeclaration" && left.type !== "UsingDeclaration") pattern(left, inner, null);
-        else {
-          walk(left, inner);
-          // Each turn of the loop gives a new value to the name
-          if (isNode(left)) {
-            for (const declarator of nodes(left["declarations"] ?? left["decls"])) {
-              const name = nameOf(declarator["id"]);
-              if (name !== undefined) give(left["kind"] === "var" ? hoisted(inner) : inner, name, null);
-            }
-          }
-        }
-        for (const field of ["init", "test", "update", "right", "body"]) walk(node[field], inner);
-        return;
-      }
-      case "CatchClause": {
-        const inner = scopeOf(scope, false);
-        pattern(node["param"], inner, inner);
-        return walk(node["body"], inner);
-      }
-      case "SwitchStatement":
-        walk(node["discriminant"], scope);
-        return walk(node["cases"], scopeOf(scope, false));
-      case "LabeledStatement":
-        return walk(node["body"], scope);
-      case "ImportDeclaration":
-        for (const specifier of nodes(node["specifiers"])) bind(scope, nameOf(specifier["local"]));
-        return;
-      case "ExportDefaultDeclaration": {
-        // `export default function main() {}` binds `main` in the module
-        const decl = node["decl"];
-        bind(scope, isNode(decl) ? nameOf(decl["identifier"]) : undefined);
-        return walk(decl, scope);
-      }
-      case "TsEnumDeclaration": {
-        bind(scope, nameOf(node["id"]));
-        const members = nodes(node["members"]);
-        const inner = scopeOf(scope, false, members.map((m) => identName(m["id"]) ?? ""));
-        for (const m of members) walk(m["init"], inner);
-        return;
-      }
-      case "TsModuleDeclaration":
-      case "TsNamespaceDeclaration":
-        // `declare global` has the name `global`, but it binds nothing
-        if (node["global"] !== true) bind(scope, nameOf(node["id"]));
-        return walk(node["body"], scopeOf(scope, true));
-      case "TsImportEqualsDeclaration": {
-        bind(scope, nameOf(node["id"]));
-        let ref = node["moduleRef"];
-        while (isNode(ref) && ref.type === "TsQualifiedName") ref = ref["left"];
-        if (isNode(ref) && ref.type === "Identifier") refer(String(ref["value"]), "read", ref, scope);
-        return;
-      }
-      case "JSXOpeningElement":
-        jsxName(node["name"], scope);
-        return walk(node["attributes"], scope);
-      case "JSXAttribute":
-        return walk(node["value"], scope);
-    }
+      walk(decl, scope);
+    },
+    TsEnumDeclaration: (node, scope) => {
+      bind(scope, nameOf(node["id"]));
+      const members = nodes(node["members"]);
+      const inner = scopeOf(scope, false, members.map((m) => identName(m["id"]) ?? ""));
+      for (const m of members) walk(m["init"], inner);
+    },
+    TsModuleDeclaration: namespace,
+    TsNamespaceDeclaration: namespace,
+    TsImportEqualsDeclaration: (node, scope) => {
+      bind(scope, nameOf(node["id"]));
+      let ref = node["moduleRef"];
+      while (isNode(ref) && ref.type === "TsQualifiedName") ref = ref["left"];
+      if (isNode(ref) && ref.type === "Identifier") refer(String(ref["value"]), "read", ref, scope);
+    },
+    JSXOpeningElement: (node, scope) => {
+      jsxName(node["name"], scope);
+      walk(node["attributes"], scope);
+    },
+    JSXAttribute: (node, scope) => walk(node["value"], scope),
+  };
+
+  const fields = (node: AstNode, scope: Scope): void => {
     for (const [field, value] of Object.entries(node)) {
       if (field !== "span" && field !== "ctxt" && !TYPE_FIELDS.has(field) && typeof value === "object" && value !== null) walk(value, scope);
     }
   };
+
+  function walk(node: unknown, scope: Scope, use: GlobalUse = "read"): void {
+    if (!isNode(node)) {
+      if (typeof node === "object" && node !== null) for (const value of Object.values(node)) walk(value, scope);
+      return;
+    }
+    const known = Object.hasOwn(walks, node.type) ? walks[node.type] : undefined;
+    if (known !== undefined) known(node, scope, use);
+    else if (WRAPPERS.has(node.type)) walk(node["expression"], scope, use);
+    else if (!NO_USES.has(node.type)) fields(node, scope);
+  }
 
   walk(body, scopeOf(null, true));
 
@@ -939,7 +1132,8 @@ function globalsOf(body: unknown, at: (node: AstNode) => number): GlobalFact[] {
       entry.line = Math.min(entry.line, use.line);
     }
   }
-  return [...entries.values()].sort((a, b) => compare(a.name, b.name) || compare(a.use, b.use));
+  const globals = [...entries.values()].sort((a, b) => compare(a.name, b.name) || compare(a.use, b.use));
+  return { globals, declarations: { calls, places, objects } };
 }
 
 /**

@@ -5,12 +5,13 @@
  */
 import { quantile, wilson } from "@mark1russell7/rigor-statistics";
 import { CHURN_DAYS } from "./churn.ts";
+import { fanInKey, fanInOf } from "./fan-in.ts";
 import type { CatalogQuery } from "./query.ts";
 import { PIN_AGE_LIMIT, pinAge } from "./templates.ts";
 import { debtMarkers, PULL_AGE_LIMIT, pullAges } from "./tenets.ts";
 
 /** The version of the dimension catalog. A new dimension or a new definition gives a new version. */
-export const DIMENSIONS_VERSION: string = "dimensions/4";
+export const DIMENSIONS_VERSION: string = "dimensions/5";
 
 /** A dimension counts when the Wilson lower bound of its precision check is this value or more. */
 export const DIMENSION_PRECISION_GATE: number = 0.9;
@@ -65,7 +66,7 @@ export interface Dimension {
   readonly gap?: DimensionGap;
 }
 
-/** The dimensions of `dimensions/4`. Each one comes from the parser, the git history or the CI, with no model tokens. */
+/** The dimensions of `dimensions/5`. Each one comes from the parser, the git history or the CI, with no model tokens. */
 export const DIMENSIONS: readonly Dimension[] = [
   {
     id: "length",
@@ -163,18 +164,13 @@ export const DIMENSIONS: readonly Dimension[] = [
   {
     id: "fan_in",
     title: "Fan-in",
-    definition: "The call sites in the same repository whose callee ends with the name of the function. Two functions with one name share their calls.",
+    definition: "The call sites in the same repository, tests included, whose declaration is the function. A function has no value when a call of its name has no known declaration.",
     unit: "call sites",
     scope: "function",
     extractor: "parser",
-    source: "call_site.callee",
+    source: "call_site.target, symbol.slot",
     higherIsWorse: false,
-    precision: null,
-    gap: {
-      cause: "The count is by name. Two functions with one name share their calls, and a call of a method of another type counts too. A check by name from the TypeScript compiler agrees on 200 of 200, so the extraction is exact, but the check cannot find this error.",
-      next: "Find the declaration of each call with the TypeScript compiler, and count only the calls of the function.",
-      item: "CA25",
-    },
+    precision: { method: "the declaration of the callee of each call, from the TypeScript compiler, for functions that share their name", agree: 171, checked: 171, at: "2026-12-22" },
   },
   {
     id: "unsafe_types",
@@ -332,8 +328,6 @@ export interface CodeIndex {
   readonly pulls: readonly PullIndexRow[];
 }
 
-const lastName = (callee: string): string => callee.slice(callee.lastIndexOf(".") + 1);
-
 /** This function gives the index of each function, file, repository and open pull request of the current snapshots. */
 export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
   const symbols = await q
@@ -354,12 +348,7 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
     .select(["f.blob as blob", "c.caller as caller", (eb) => eb.fn.count<number>("c.callee").distinct().as("n")])
     .groupBy(["f.blob", "c.caller"])
     .execute();
-  const calls = await q
-    .selectFrom("current_file as f")
-    .innerJoin("call_site as c", "c.blob", "f.blob")
-    .select(["f.repo as repo", "c.callee as callee", (eb) => eb.fn.countAll<number>().as("n")])
-    .groupBy(["f.repo", "c.callee"])
-    .execute();
+  const fanIn = await fanInOf(q);
   const markers = await q
     .selectFrom("current_file as f")
     .innerJoin("marker as m", "m.blob", "f.blob")
@@ -398,11 +387,6 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
   const files = await q.selectFrom("current_file").where("test", "=", 0).select(["repo", "path"]).orderBy("repo").orderBy("path").execute();
 
   const outOf = new Map(fanOut.map((row) => [`${row.blob}\0${row.caller}`, Number(row.n)]));
-  const inOf = new Map<string, number>();
-  for (const row of calls) {
-    const key = `${row.repo}\0${lastName(row.callee)}`;
-    inOf.set(key, (inOf.get(key) ?? 0) + Number(row.n));
-  }
   const churnRepos = new Set(churnRuns.map((row) => row.repo));
   const churnOf = new Map(churn.map((row) => [`${row.repo}\0${row.path}`, row.commits]));
   const hitsOf = new Map(fnCoverage.map((row) => [`${row.repo}\0${row.path}\0${row.line}`, Number(row.hits)]));
@@ -417,6 +401,9 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
     const churnValue = churnRepos.has(s.repo) ? (churnOf.get(file) ?? 0) : undefined;
     const cognitive = s.cognitive ?? 0;
     const later: Record<string, number> = {};
+    const callers = fanIn.get(s.repo);
+    const key = fanInKey(s.path, s.name);
+    if (callers !== undefined && !callers.unknown.has(key)) later["fan_in"] = callers.calls.get(key) ?? 0;
     if (s.tokens !== null) later["tokens"] = s.tokens;
     if (churnValue !== undefined) later["churn"] = churnValue;
     if (coverage !== undefined) later["coverage"] = coverage;
@@ -436,7 +423,6 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
         depth: s.depth ?? 0,
         cognitive,
         fan_out: outOf.get(`${s.blob}\0${s.name}`) ?? 0,
-        fan_in: inOf.get(`${s.repo}\0${s.simple}`) ?? 0,
         unsafe_types: (markerLines.get(s.blob) ?? []).filter((line) => s.line <= line && line <= s.endLine).length,
         ...later,
       },

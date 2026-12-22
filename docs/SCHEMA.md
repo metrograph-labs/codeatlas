@@ -126,6 +126,7 @@ A declaration of a file: a function, a method, a class, a variable, a type, an i
 | `cognitive` | integer | The cognitive complexity of the body, as the rule of SonarJS 4 counts it. Only a run of `&&` adds 1, not `||` or `??`. A nested function counts for itself. Since `facts/3`. |
 | `tokens` | integer or null | The size: the tokens that start in the lines of the function. Refer to [Tokens](#tokens). Since `facts/4`. |
 | `statements` | text or null | The hash and the nodes of each statement, for the [near copies](#near-copies). Null for a function with fewer than 40 nodes or 4 statements. Since `facts/7`. |
+| `slot` | text or null | How a call reaches the declaration, for the [fan-in](#fan-in). Since `facts/8`. |
 
 ### `export`
 
@@ -153,6 +154,7 @@ A declaration of a file: a function, a method, a class, a variable, a type, an i
 | `blob`, `ordinal` | key | |
 | `caller` | text | The symbol that holds the call. |
 | `callee` | text | The callee as written, for example `fs.readFileSync` or `mean`. |
+| `target` | text or null | The declaration of the callee, for the [fan-in](#fan-in). Null when the syntax of the file does not give it. Since `facts/8`. |
 | `line` | integer | |
 
 ### `global_use`
@@ -519,7 +521,19 @@ A dimension is an attribute of a function, a file, a repository or a pull reques
 - The field `tenets` has the numbers of the quality tenets that the dimension measures.
 - A dimension that does not count has a gap: the cause of the misses, the next step and its item of `docs/ROADMAP.md`. The site shows each gap from `data/dimensions.json`.
 - A column that a later facts version adds goes into `ADDED_COLUMNS` (`store.ts`). An older database of the same schema gets the column when it opens.
-- The fan-in is by name. Two functions with one name share their calls, so its check is necessary before it counts.
+- `dimensions/5` counts the fan-in by declaration. Before that, two functions with one name shared their calls.
+
+#### Fan-in
+
+The fan-in of a function is the count of the call sites in its repository whose declaration is the function. The tests are included. The atlas finds each declaration from the syntax, with no type checker.
+
+- `calls.ts` follows the callee of each call to its declaration in the file, or to an import. It reads `this`, `new`, the written types and the first value of a variable.
+- The column `target` keeps the result: a name of the file, or a name of an import, with the member that the call reads. The text `-` is a call of no function of the repository, as `Math.max`.
+- `fan-in.ts` follows a target through the imports, the re-exports, the packages of the repository and the base classes.
+- A call has no known declaration when the syntax does not give the type of its object, as `x.save()` with `x: any`.
+- Such a call takes away the value of each function that it can reach by its name. Thus a value is exact, or it is absent.
+- A member call takes away the values of the methods and the functions of objects. A call of a plain name takes away the values of the other functions.
+- On 13 repositories, 85 to 90 percent of the functions with a name have a value.
 
 #### Tokens
 
@@ -544,13 +558,15 @@ The package `@codeatlas/precision` checks the dimensions of functions and files.
 | `unsafe_types` | The `typescript-eslint` rules `no-explicit-any`, `no-non-null-assertion` and `ban-ts-comment` |
 | `tokens` | The leaves of the syntax tree of the TypeScript compiler that start in the lines of the function |
 | `churn` | `git log` of each file alone, in the window of `churn_run` |
-| `fan_in` | The calls of the name of the function in each file of its repository, from the TypeScript compiler |
+| `fan_in` | The declaration of the callee of each call of the repository, from the TypeScript compiler |
 | `imports` | `ts.preProcessFile` of the TypeScript compiler |
 
 - The check finds the function of the tool by its last line, and by its first line or the line before it.
 - A function that the tool does not find is not in the count. The report gives these functions as "not found".
 - A comment in the file cannot turn off a rule of the check.
-- The sample of `fan_in` has only functions with a name that a call can write. A function with the name `<anonymous>` has no calls of its name.
+- The sample of `fan_in` has only functions whose name another function of the repository has (`sharedNames`). A count by name is right for the other functions, so they cannot show the error.
+- The clones of the check have no installed packages. A function has no reference value when a call of its name is on a value of the type `any`. The report gives it as "not found".
+- A trial compared all shared names of 13 repositories. 6,082 of 6,082 functions agree. The old count by name agrees on 191 of the same functions.
 - The report gives the first 10 values that do not agree, for each dimension.
 - The measured precision goes into `DIMENSIONS` with the date and the seed of the check.
 

@@ -85,6 +85,8 @@ export { roadmapOf, roadmapsOfRepo } from "./roadmaps.ts";
 export type { RoadmapItemFact, RoadmapRecord, StatusClass } from "./roadmaps.ts";
 export { PLAN_STOP_WORDS, PLANNED_VERSION, planWords, plannedDuplication, plannedMarkdown, plannedPairs } from "./planned.ts";
 export type { PlanItem, PlannedOptions, PlannedPair } from "./planned.ts";
+export { FAN_IN_SITES_METRIC, fanInKey, fanInOf, repoFanIn } from "./fan-in.ts";
+export type { FanInFile, FanInPackage, FanInSymbol, RepoFanIn } from "./fan-in.ts";
 export { DIMENSION_PRECISION_GATE, DIMENSIONS, DIMENSIONS_VERSION, codeIndex, dimensionCatalog, dimensionCounts, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
 export type { CodeIndex, Dimension, DimensionCatalog, DimensionGap, DimensionPrecision, DimensionRow, DimensionScope, DimensionSummary, Extractor, FunctionIndexRow, ModuleIndexRow, PullIndexRow, RepoIndexRow } from "./dimensions.ts";
 export {

@@ -262,35 +262,7 @@ export function matchFunction(functions: readonly ReferenceFunction[], line: num
   return [...pool].sort((a, b) => a.start - b.start)[0];
 }
 
-/** This function gives the last name of a callee from the TypeScript compiler: the name after the last `.`. */
-function lastNameOf(node: ts.Expression): string {
-  if (ts.isIdentifier(node)) return node.text;
-  if (node.kind === ts.SyntaxKind.SuperKeyword) return "super";
-  if (node.kind === ts.SyntaxKind.ThisKeyword) return "this";
-  // A private name has no `#`, as in the atlas
-  if (ts.isPropertyAccessExpression(node)) return node.name.text.replace(/^#/, "");
-  if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node)) return lastNameOf(node.expression);
-  return "<expr>";
-}
-
 const SCRIPT_KINDS: Readonly<Record<string, ts.ScriptKind>> = { tsx: ts.ScriptKind.TSX, jsx: ts.ScriptKind.JSX, js: ts.ScriptKind.JS, mjs: ts.ScriptKind.JS, cjs: ts.ScriptKind.JS };
-
-/**
- * This function gives the last name of the callee of each call and each `new` of a file, from the TypeScript compiler.
- * A dynamic `import()` is not a call.
- */
-export function calleeNamesOf(text: string, filename: string): string[] {
-  const extension = filename.slice(filename.lastIndexOf(".") + 1);
-  const file = ts.createSourceFile(filename, text, ts.ScriptTarget.Latest, false, SCRIPT_KINDS[extension] ?? ts.ScriptKind.TS);
-  const names: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && node.expression.kind !== ts.SyntaxKind.ImportKeyword) names.push(lastNameOf(node.expression));
-    else if (ts.isNewExpression(node)) names.push(lastNameOf(node.expression));
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return names;
-}
 
 /**
  * This function gives the line of the start of each token of a file, from the leaves of the syntax tree of the

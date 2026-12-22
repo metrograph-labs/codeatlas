@@ -68,6 +68,7 @@ export interface CatalogColumns {
     readonly cognitive: "integer?";
     readonly tokens: "integer?";
     readonly statements: "text?";
+    readonly slot: "text?";
   };
   readonly export: { readonly blob: "text"; readonly name: "text"; readonly symbol: "text?"; readonly from: "text?"; readonly type_only: "integer" };
   readonly import: {
@@ -79,7 +80,7 @@ export interface CatalogColumns {
     readonly names: "text";
     readonly line: "integer";
   };
-  readonly call_site: { readonly blob: "text"; readonly ordinal: "integer"; readonly caller: "text"; readonly callee: "text"; readonly is_new: "integer"; readonly line: "integer" };
+  readonly call_site: { readonly blob: "text"; readonly ordinal: "integer"; readonly caller: "text"; readonly callee: "text"; readonly is_new: "integer"; readonly line: "integer"; readonly target: "text?" };
   readonly marker: { readonly blob: "text"; readonly kind: "text"; readonly line: "integer"; readonly text: "text" };
   readonly formula: { readonly blob: "text"; readonly line: "integer"; readonly hash: "text"; readonly skeleton: "text"; readonly arith: "integer" };
   readonly global_use: { readonly blob: "text"; readonly name: "text"; readonly use: "text"; readonly line: "integer"; readonly count: "integer" };
@@ -256,10 +257,11 @@ export const CATALOG_COLUMNS: CatalogColumns = {
     cognitive: "integer?",
     tokens: "integer?",
     statements: "text?",
+    slot: "text?",
   },
   export: { blob: "text", name: "text", symbol: "text?", from: "text?", type_only: "integer" },
   import: { blob: "text", ordinal: "integer", specifier: "text", package: "text?", kind: "text", names: "text", line: "integer" },
-  call_site: { blob: "text", ordinal: "integer", caller: "text", callee: "text", is_new: "integer", line: "integer" },
+  call_site: { blob: "text", ordinal: "integer", caller: "text", callee: "text", is_new: "integer", line: "integer", target: "text?" },
   marker: { blob: "text", kind: "text", line: "integer", text: "text" },
   formula: { blob: "text", line: "integer", hash: "text", skeleton: "text", arith: "integer" },
   global_use: { blob: "text", name: "text", use: "text", line: "integer", count: "integer" },
