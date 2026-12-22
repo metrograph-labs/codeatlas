@@ -14,6 +14,7 @@ import { churnLogArgs, churnOfLog, CHURN_DAYS } from "./churn.ts";
 import { coverageOfDir } from "./coverage.ts";
 import { factsOf, type FunctionFact } from "./facts.ts";
 import { ATLAS_SCOPE } from "./gh.ts";
+import { RATCHET_DIMENSIONS, type RatchetDimension, type RatchetFunction, type RatchetValues } from "./ratchet-function.ts";
 import { hotspotAnnotations, hotspotLines, hotspotReading, type HotspotReading } from "./ratchet-hotspot.ts";
 import { hasGeneratedHeader, isSource, linguistGenerated, MAX_BYTES, TEST } from "./scan.ts";
 
@@ -29,25 +30,11 @@ export const RATCHET_CHECKS_METRIC: string = "codeatlas.ratchet.checks";
 /** The metric of the duration of a check of the ratchet, in seconds. */
 export const RATCHET_DURATION_METRIC: string = "codeatlas.ratchet.duration";
 
-/** The dimensions of the ratchet. Each one passed its precision check in `DIMENSIONS`. */
-export const RATCHET_DIMENSIONS = ["cognitive", "cyclomatic", "depth"] as const;
-export type RatchetDimension = (typeof RATCHET_DIMENSIONS)[number];
-
-/** One number for each dimension of the ratchet. */
-export type RatchetValues = Readonly<Record<RatchetDimension, number>>;
+export { RATCHET_DIMENSIONS } from "./ratchet-function.ts";
+export type { RatchetDimension, RatchetFunction, RatchetValues } from "./ratchet-function.ts";
 
 /** The limits: the default of the SonarJS rule `cognitive-complexity`, and of the ESLint rules `complexity` and `max-depth`. */
 export const RATCHET_LIMITS: RatchetValues = { cognitive: 15, cyclomatic: 20, depth: 4 };
-
-/** One function that the ratchet compares. */
-export interface RatchetFunction {
-  readonly path: string;
-  readonly name: string;
-  readonly line: number;
-  readonly values: RatchetValues;
-  /** The hash of the code with no names, to find a function that moved and got a new name. */
-  readonly hash: string;
-}
 
 /** A function that the ratchet does not count, with the reason. It comes from `package.json`. */
 export interface RatchetAllowance {

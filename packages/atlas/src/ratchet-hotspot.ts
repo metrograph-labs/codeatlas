@@ -4,7 +4,7 @@
  * before the change. The rule needs the coverage report of the base. A function with no record in it has no value.
  */
 import type { CoverageFunction } from "./coverage.ts";
-import type { RatchetFunction } from "./ratchet.ts";
+import type { RatchetFunction } from "./ratchet-function.ts";
 
 /**
  * The limit of the hotspot: the limit of the cognitive complexity (15) times 4 commits of the last 90 days, with no
