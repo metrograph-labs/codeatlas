@@ -60,7 +60,9 @@ export interface Dimension {
    * rule of quality. A dimension with no number measures no tenet.
    */
   readonly tenets?: readonly number[];
-  /** The last check of the precision, or null before the first check. */
+  /** Only for a derived dimension: the ids of the dimensions that give its value. It counts when each of them counts. */
+  readonly parts?: readonly string[];
+  /** The last check of the precision, or null before the first check. A dimension with `parts` has no check of its own. */
   readonly precision: DimensionPrecision | null;
   /** Only for a dimension that does not count: the cause and the next step. */
   readonly gap?: DimensionGap;
@@ -209,18 +211,14 @@ export const DIMENSIONS: readonly Dimension[] = [
   {
     id: "hotspot",
     title: "Hotspot",
-    definition: "The cognitive complexity times the churn times one minus the coverage. A function with no coverage value counts as not covered.",
+    definition: "The cognitive complexity times the churn times one minus the coverage. A function with no value of the churn or the coverage has no hotspot.",
     unit: "points",
     scope: "function",
     extractor: "derived",
     source: "cognitive, churn, coverage",
     higherIsWorse: true,
+    parts: ["cognitive", "churn", "coverage"],
     precision: null,
-    gap: {
-      cause: "The hotspot is the product of the cognitive complexity, the churn and the coverage. The three parts count, and the hotspot has no rule for that.",
-      next: "The hotspot counts when each of its three parts counts. The ratchet uses it after that.",
-      item: "CA27",
-    },
   },
   {
     id: "imports",
@@ -396,7 +394,7 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
     if (s.tokens !== null) later["tokens"] = s.tokens;
     if (churnValue !== undefined) later["churn"] = churnValue;
     if (coverage !== undefined) later["coverage"] = coverage;
-    if (churnValue !== undefined) later["hotspot"] = cognitive * churnValue * (1 - (coverage ?? 0));
+    if (churnValue !== undefined && coverage !== undefined) later["hotspot"] = cognitive * churnValue * (1 - coverage);
     return {
       repo: s.repo,
       path: s.path,
@@ -442,8 +440,17 @@ export interface DimensionSummary {
   readonly counts: boolean;
 }
 
-/** This function tells if a dimension passed its precision check. */
-export function dimensionCounts(dimension: Dimension): boolean {
+/**
+ * This function tells if a dimension passed its precision check. A dimension with `parts` is a product of values that
+ * have a check, so it counts when each part counts. The parts come from `dimensions`.
+ */
+export function dimensionCounts(dimension: Dimension, dimensions: readonly Dimension[] = DIMENSIONS): boolean {
+  if (dimension.parts !== undefined) {
+    return dimension.parts.every((id) => {
+      const part = dimensions.find((d) => d.id === id);
+      return part !== undefined && dimensionCounts(part, dimensions);
+    });
+  }
   const precision = dimension.precision;
   if (precision === null || precision.checked === 0) return false;
   return wilson(precision.agree, precision.checked).low >= DIMENSION_PRECISION_GATE;
@@ -481,7 +488,7 @@ export function dimensionSummaries(index: CodeIndex, dimensions: readonly Dimens
         top = row.place;
       }
     }
-    const counts = dimensionCounts(dimension);
+    const counts = dimensionCounts(dimension, dimensions);
     if (values.length === 0) return { id: dimension.id, count: 0, median: 0, p95: 0, max: 0, top, counts };
     return { id: dimension.id, count: values.length, median: quantile(values, 0.5), p95: quantile(values, 0.95), max, top, counts };
   });
@@ -506,7 +513,7 @@ export function dimensionsMarkdown(summaries: readonly DimensionSummary[], dimen
     }),
     "",
   ];
-  const gaps = dimensions.filter((d) => !dimensionCounts(d) && d.gap !== undefined);
+  const gaps = dimensions.filter((d) => !dimensionCounts(d, dimensions) && d.gap !== undefined);
   if (gaps.length > 0) {
     lines.push(
       "### The gaps",
@@ -520,8 +527,9 @@ export function dimensionsMarkdown(summaries: readonly DimensionSummary[], dimen
   return `${lines.join("\n")}\n`;
 }
 
-/** This function gives the precision of a dimension as text: "198 of 200", or "not checked". */
-function precisionText(d: Dimension): string {
+/** This function gives the precision of a dimension as text: "198 of 200", "from its parts" or "not checked". */
+function precisionText(d: Pick<Dimension, "parts" | "precision">): string {
+  if (d.parts !== undefined) return "from its parts";
   return d.precision === null ? "not checked" : `${d.precision.agree} of ${d.precision.checked}`;
 }
 
@@ -546,7 +554,7 @@ export function dimensionCatalog(summaries: readonly DimensionSummary[], dimensi
     gate: DIMENSION_PRECISION_GATE,
     dimensions: dimensions.map((d) => {
       const summary = byId.get(d.id);
-      return { ...d, counts: dimensionCounts(d), summary: summary ?? null };
+      return { ...d, counts: dimensionCounts(d, dimensions), summary: summary ?? null };
     }),
   };
 }

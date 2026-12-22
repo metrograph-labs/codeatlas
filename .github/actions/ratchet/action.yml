@@ -11,6 +11,11 @@ inputs:
   mode:
     description: The mode fail (the default) or warn. With warn, a broken rule gives warnings and the step passes.
     default: fail
+  coverage:
+    description: >-
+      The folder with the coverage report of the base (coverage-final.json). With it, a hotspot cannot get more complex.
+      The default is empty: that rule does not run.
+    default: ""
 outputs:
   verdict:
     description: The verdict pass, fail or no-read. It is empty when git did not give the two commits.
@@ -34,6 +39,7 @@ runs:
         ATLAS: ${{ steps.atlas.outputs.root }}
         BASE: ${{ inputs.base }}
         MODE: ${{ inputs.mode }}
+        COVERAGE: ${{ inputs.coverage }}
       run: |
         set -uo pipefail
         case "$MODE" in
@@ -41,6 +47,7 @@ runs:
           warn) set -- --warn ;;
           *) echo "::error::The input mode is fail or warn, not $MODE."; exit 2 ;;
         esac
+        if [ -n "$COVERAGE" ]; then set -- "$@" --coverage "$COVERAGE"; fi
         node "$ATLAS/packages/atlas/src/cli.ts" ratchet --root "$GITHUB_WORKSPACE" --base "$BASE" --out "$RUNNER_TEMP/ratchet.json" --markdown "$RUNNER_TEMP/ratchet.md" "$@"
         status=$?
         if [ -f "$RUNNER_TEMP/ratchet.md" ]; then

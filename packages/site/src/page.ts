@@ -114,7 +114,7 @@ export interface DimensionLine {
   readonly definition: string;
   readonly unit: string;
   readonly counts: boolean;
-  /** The agreement of the check as text, or "not checked". */
+  /** The agreement of the check as text, "from its parts" for a derived dimension, or "not checked". */
   readonly precision: string;
   readonly median: number | null;
   readonly p95: number | null;
@@ -129,7 +129,7 @@ export function dimensionLines(catalog: DimensionCatalog): DimensionLine[] {
     definition: d.definition,
     unit: d.unit,
     counts: d.counts,
-    precision: d.precision === null ? "not checked" : `${d.precision.agree} of ${d.precision.checked}`,
+    precision: d.parts !== undefined ? "from its parts" : d.precision === null ? "not checked" : `${d.precision.agree} of ${d.precision.checked}`,
     median: d.summary === null || d.summary.count === 0 ? null : d.summary.median,
     p95: d.summary === null || d.summary.count === 0 ? null : d.summary.p95,
     gap: d.counts ? null : (d.gap ?? null),

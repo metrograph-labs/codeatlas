@@ -317,6 +317,7 @@ const RatchetInput = z.object({
   path: z.string().min(1).describe("The absolute path of a checkout of the repository"),
   base: z.string().min(1).describe("The branch or commit that the change goes into, for example origin/main"),
   head: z.string().min(1).optional().describe("The changed commit. The default is HEAD"),
+  coverage: z.string().min(1).optional().describe("The absolute path of the folder with the coverage report of the base (coverage-final.json). With it, a hotspot cannot get more complex"),
 });
 
 const RatchetNumbers = z.object({ cognitive: z.number(), cyclomatic: z.number(), depth: z.number() });
@@ -337,6 +338,15 @@ const RatchetOutput: z.ZodType<RatchetReport> = z.object({
   added: RatchetRows.describe("The new functions over a limit"),
   worse: RatchetRows.describe("The functions with more excess than before"),
   rise: RatchetNumbers.describe("The change of the total excess over the limits"),
+  hotspots: z
+    .object({
+      limit: z.number(),
+      functions: z.number(),
+      valued: z.number(),
+      grown: z.array(z.object({ path: z.string(), name: z.string(), line: z.number(), hotspot: z.number(), before: z.number(), after: z.number() })),
+    })
+    .nullable()
+    .describe("The hotspots that are more complex than before, or null with no coverage report"),
   verdict: z.enum(["pass", "fail", "no-read"]),
 });
 
@@ -438,7 +448,7 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .input(RatchetInput)
       .output(RatchetOutput)
       .meta(meta("Check a change before its pull request: no new function over a limit, and no rise of the total excess of the repository", CHECKOUT_READ_EFFECTS))
-      .handler(async (input) => ratchet({ root: input.path, base: input.base, head: input.head }))
+      .handler(async (input) => ratchet({ root: input.path, base: input.base, head: input.head, coverage: input.coverage }))
       .build(),
     createProcedure()
       .path(["atlas", "importers"])

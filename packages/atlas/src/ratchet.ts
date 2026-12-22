@@ -1,19 +1,24 @@
 /**
  * The ratchet (CA18 of `docs/ROADMAP.md`): a change keeps the functions of a repository at their limits or better.
  *
- * It has two rules. A new function outside the tests is at most at each limit. The total excess of the repository does
- * not rise. The excess of a function is its value over the limit, or 0. An unchanged file has the same excess before
+ * It has three rules. A new function outside the tests is at most at each limit. The total excess of the repository does
+ * not rise. With a coverage report of the base, a hotspot does not get more complex (`ratchet-hotspot.ts`).
+ *
+ * The excess of a function is its value over the limit, or 0. An unchanged file has the same excess before
  * and after, so the changed files alone give the rise of the full total. Thus the ratchet needs no stored baseline.
  */
 import { SpanStatusCode, metrics, trace } from "@opentelemetry/api";
 import { runCommand } from "@procedures/shell/command";
 import * as z from "zod";
+import { churnLogArgs, churnOfLog, CHURN_DAYS } from "./churn.ts";
+import { coverageOfDir } from "./coverage.ts";
 import { factsOf, type FunctionFact } from "./facts.ts";
 import { ATLAS_SCOPE } from "./gh.ts";
+import { hotspotAnnotations, hotspotLines, hotspotReading, type HotspotReading } from "./ratchet-hotspot.ts";
 import { hasGeneratedHeader, isSource, linguistGenerated, MAX_BYTES, TEST } from "./scan.ts";
 
 /** The version of the report of the ratchet. New limits or a new rule give a new version. */
-export const RATCHET_VERSION: string = "ratchet/1";
+export const RATCHET_VERSION: string = "ratchet/2";
 
 /** The time limit of one start of git. */
 const GIT_TIMEOUT_MS = 120_000;
@@ -205,6 +210,8 @@ export interface RatchetOptions {
   readonly base: string;
   /** The changed commit. The default is `HEAD`. */
   readonly head?: string | undefined;
+  /** The folder of the coverage report of the base (`coverage-final.json`). With no folder, the hotspot rule does not run. */
+  readonly coverage?: string | undefined;
 }
 
 /** A changed source that the parser could not read. */
@@ -229,13 +236,28 @@ export interface RatchetReport extends RatchetComparison {
   readonly functions: number;
   readonly allowed: readonly RatchetAllowance[];
   readonly unread: readonly RatchetUnread[];
+  /** The reading of the hotspot rule, or null when the check got no coverage report. */
+  readonly hotspots: HotspotReading | null;
   readonly verdict: RatchetVerdict;
 }
 
 /** This function gives the verdict of a comparison. A source with no read is not a pass. */
-export function ratchetVerdict(comparison: RatchetComparison, unread: readonly RatchetUnread[]): RatchetVerdict {
-  if (comparison.added.length > 0 || RATCHET_DIMENSIONS.some((d) => comparison.rise[d] > 0)) return "fail";
+export function ratchetVerdict(comparison: RatchetComparison, unread: readonly RatchetUnread[], hotspots: HotspotReading | null = null): RatchetVerdict {
+  if ((hotspots?.grown.length ?? 0) > 0 || comparison.added.length > 0 || RATCHET_DIMENSIONS.some((d) => comparison.rise[d] > 0)) return "fail";
   return unread.some((row) => row.side === "after") ? "no-read" : "pass";
+}
+
+/**
+ * This function reads the hotspot rule: the churn from the history of `base`, and the coverage from the report in the
+ * folder `coverage`. It throws for a cut history, because a churn of a cut history is too low.
+ */
+async function hotspotsOf(root: string, base: string, coverage: string, pairs: ReadonlyMap<RatchetFunction, RatchetFunction>): Promise<HotspotReading> {
+  if ((await git(root, ["rev-parse", "--is-shallow-repository"])).trim() === "true") throw new Error("The hotspot rule needs the full history (fetch-depth 0).");
+  const until = new Date((await git(root, ["show", "-s", "--format=%cI", base])).trim()).toISOString();
+  const paths = new Set([...pairs.values()].map((fn) => fn.path));
+  // The first two arguments are the folder, and `git` adds them
+  const log = await git(root, churnLogArgs(root, until, CHURN_DAYS, base).slice(2));
+  return hotspotReading(pairs, { churn: new Map(churnOfLog(log, paths).map((file) => [file.path, file.commits])), coverage: coverageOfDir(coverage, paths).functions });
 }
 
 /** This function compares the changed sources outside the tests between the merge base of `base` and `head`. */
@@ -276,6 +298,7 @@ async function check(options: RatchetOptions): Promise<RatchetReport> {
     after.push(...now.filter((fn) => !skip.has(placeOf(fn))));
   }
   const comparison = compareRatchet(before, after);
+  const hotspots = options.coverage === undefined ? null : await hotspotsOf(root, base, options.coverage, earlierForms(before, after));
   return {
     version: RATCHET_VERSION,
     base,
@@ -286,7 +309,8 @@ async function check(options: RatchetOptions): Promise<RatchetReport> {
     allowed,
     unread,
     ...comparison,
-    verdict: ratchetVerdict(comparison, unread),
+    hotspots,
+    verdict: ratchetVerdict(comparison, unread, hotspots),
   };
 }
 
@@ -304,7 +328,7 @@ export async function ratchet(options: RatchetOptions): Promise<RatchetReport> {
     try {
       const report = await check(options);
       verdict = report.verdict;
-      span.setAttributes({ "codeatlas.ratchet.files": report.files, "codeatlas.ratchet.functions": report.functions, "codeatlas.ratchet.added": report.added.length, "codeatlas.ratchet.unread": report.unread.length });
+      span.setAttributes({ "codeatlas.ratchet.files": report.files, "codeatlas.ratchet.functions": report.functions, "codeatlas.ratchet.added": report.added.length, "codeatlas.ratchet.unread": report.unread.length, ...(report.hotspots === null ? {} : { "codeatlas.ratchet.hotspots": report.hotspots.grown.length }) });
       return report;
     } catch (error) {
       span.setAttribute("error.type", error instanceof Error ? error.name : "_OTHER");
@@ -349,6 +373,7 @@ export function ratchetMarkdown(report: RatchetReport): string {
       "",
     );
   }
+  lines.push(...hotspotLines(report.hotspots));
   for (const row of report.unread) lines.push(`- No read of \`${row.path}\` ${row.side} the change: ${row.error}`);
   if (report.allowed.length > 0) lines.push(`${report.allowed.length} functions have an exception in \`package.json\`.`, "");
   return `${lines.join("\n")}\n`;
@@ -363,6 +388,7 @@ export function ratchetAnnotations(report: RatchetReport): string[] {
     ...report.worse
       .filter((row) => risen.includes(row.dimension))
       .map((row) => `::error ${place(row)}::The ${TITLES[row.dimension].toLowerCase()} of ${row.name} went from ${row.before} to ${row.after}. The limit is ${row.limit}.`),
+    ...hotspotAnnotations(report.hotspots),
     ...risen.map((d) => `::error::The total excess of the ${TITLES[d].toLowerCase()} rises by ${report.rise[d]}. Make a function simpler until the change is 0 or less.`),
     ...report.unread.map((row) => `::${row.side === "after" ? "error" : "warning"} file=${row.path}::The parser did not read the file ${row.side} the change: ${row.error}`),
   ];

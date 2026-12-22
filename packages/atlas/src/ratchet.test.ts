@@ -46,7 +46,7 @@ const fn = (path: string, name: string, cognitive: number, hash = `${path}#${nam
 
 describe("the limits", () => {
   it("are on dimensions that passed their precision check", () => {
-    for (const id of RATCHET_DIMENSIONS) {
+    for (const id of [...RATCHET_DIMENSIONS, "hotspot"]) {
       const dimension = DIMENSIONS.find((d) => d.id === id);
       expect([id, dimension !== undefined && dimensionCounts(dimension)]).toEqual([id, true]);
     }

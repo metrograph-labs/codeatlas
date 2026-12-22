@@ -50,7 +50,7 @@ describe("DIMENSIONS", () => {
     }
     const markdown = dimensionsMarkdown([], DIMENSIONS);
     expect(markdown).toContain("### The gaps");
-    expect(markdown).toContain("| Hotspot | not checked | The hotspot is the product");
+    expect(markdown).toContain("| Pin drift | not checked |");
     const catalog = dimensionCatalog([]);
     expect(catalog.dimensions.map((d) => d.id)).toEqual(DIMENSIONS.map((d) => d.id));
     expect(catalog.dimensions.find((d) => d.id === "length")).toMatchObject({ counts: true, summary: null });
@@ -61,6 +61,20 @@ describe("DIMENSIONS", () => {
     expect(dimensionCounts({ ...base, precision: null })).toBe(false);
     expect(dimensionCounts({ ...base, precision: { method: "tsc", agree: 50, checked: 50, at: "2026-11-09" } })).toBe(true);
     expect(dimensionCounts({ ...base, precision: { method: "tsc", agree: 45, checked: 50, at: "2026-11-09" } })).toBe(false);
+  });
+});
+
+describe("a dimension with parts", () => {
+  it("counts when each part counts, and not when one part has no check or is not there", () => {
+    const hotspot = DIMENSIONS.find((d) => d.id === "hotspot") as Dimension;
+    expect(dimensionCounts(hotspot)).toBe(true);
+    for (const id of hotspot.parts ?? []) {
+      const unchecked = DIMENSIONS.map((d) => (d.id === id ? { ...d, precision: null } : d));
+      expect([id, dimensionCounts(hotspot, unchecked)]).toEqual([id, false]);
+      expect([id, dimensionCounts(hotspot, DIMENSIONS.filter((d) => d.id !== id))]).toEqual([id, false]);
+    }
+    expect(hotspot.parts).toHaveLength(3);
+    expect(dimensionsMarkdown([{ id: "hotspot", count: 1, median: 0, p95: 3, max: 9, top: "a:b.ts:1", counts: true }])).toContain("| Hotspot | points | derived | from its parts |");
   });
 });
 
@@ -77,7 +91,7 @@ describe("codeIndex", () => {
       const index = await codeIndex(queryOf(catalog.db));
       const byName = new Map(index.functions.map((f) => [f.name, f]));
       expect([...byName.keys()]).toEqual(["load", "trim", "twice"]);
-      expect(byName.get("load")?.values).toEqual({ length: 7, params: 2, nodes: byName.get("load")?.values["nodes"], cyclomatic: 2, depth: 1, cognitive: 1, tokens: 52, fan_out: 3, fan_in: 2, unsafe_types: 1, churn: 1, hotspot: 1 });
+      expect(byName.get("load")?.values).toEqual({ length: 7, params: 2, nodes: byName.get("load")?.values["nodes"], cyclomatic: 2, depth: 1, cognitive: 1, tokens: 52, fan_out: 3, fan_in: 2, unsafe_types: 1, churn: 1 });
       // `text.trim()` is a call of another function, so it does not count for `trim`
       expect(byName.get("trim")?.values).toMatchObject({ length: 3, params: 1, tokens: 19, fan_out: 1, fan_in: 3, unsafe_types: 2 });
       expect(byName.get("twice")?.values).toMatchObject({ fan_out: 2, fan_in: 0 });
@@ -86,7 +100,7 @@ describe("codeIndex", () => {
       const summaries = dimensionSummaries(index);
       expect(summaries.find((s) => s.id === "length")).toMatchObject({ count: 3, max: 7, top: "app:src/load.ts:4", counts: true });
       const markdown = dimensionsMarkdown(summaries);
-      expect(markdown).toContain(`The catalog has ${DIMENSIONS.length} dimensions. 14 passed a check of their precision, so only they count.`);
+      expect(markdown).toContain(`The catalog has ${DIMENSIONS.length} dimensions. 15 passed a check of their precision, so only they count.`);
       expect(markdown).toContain("| Length | lines | parser | 200 of 200 | 3 |");
     } finally {
       catalog.close();
@@ -117,6 +131,7 @@ describe("codeIndex", () => {
       expect(byName.get("trim")).toMatchObject({ coverage: 0, hotspot: 0 });
       // The report has no record of the function, so it has no value: the line coverage of the file is not a hit
       expect(byName.get("twice")).not.toHaveProperty("coverage");
+      expect(byName.get("twice")).not.toHaveProperty("hotspot");
     } finally {
       catalog.close();
     }

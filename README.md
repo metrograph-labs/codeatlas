@@ -40,7 +40,7 @@ node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
 node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kinds.md
 node packages/atlas/src/cli.ts issues --db catalog.sqlite --repo <owner>/<name> [--limit 1] [--apply]
-node packages/atlas/src/cli.ts ratchet --base origin/main [--root <folder>] [--markdown ratchet.md] [--warn]
+node packages/atlas/src/cli.ts ratchet --base origin/main [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
@@ -76,16 +76,19 @@ The command `issues` prints the steps that bring the issues of a repository in s
 
 ## The ratchet of the functions
 
-The command `ratchet` compares the functions of a change with the merge base. It has two rules:
+The command `ratchet` compares the functions of a change with the merge base. It has three rules:
 
 - A new function is at most at each limit.
 - The total excess of the repository does not rise. The excess of a function is its value over the limit, or 0.
+- A hotspot does not get more complex. This rule needs the coverage report of the base (`--coverage <folder>`).
 
 | Dimension | Limit | Source of the limit |
 | --- | --- | --- |
 | Cognitive complexity | 15 | The default of the SonarJS rule `cognitive-complexity` |
 | Cyclomatic complexity | 20 | The default of the ESLint rule `complexity` |
 | Nesting depth | 4 | The default of the ESLint rule `max-depth` |
+
+A hotspot is a function whose cognitive complexity times its commits of the last 90 days is over 60, with no test that reaches it. The number 60 is the limit of the complexity (15) times 4 commits. With no coverage report, the rule does not run, and the summary tells it.
 
 An earlier function over a limit does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name.
 
@@ -97,7 +100,7 @@ To keep a function over a limit, write it with its reason in the root `package.j
 { "ratchet": { "allow": [{ "function": "src/table.ts#rowOf", "reason": "One case for each kind of row" }] } }
 ```
 
-The exit code is 1 for a broken rule, and 2 when git or the parser gives no read. In CI, a repository uses the action `metrograph-labs/codeatlas/.github/actions/ratchet`. Its input `mode: warn` gives warnings and no fail.
+The exit code is 1 for a broken rule, and 2 when git or the parser gives no read. In CI, a repository uses the action `metrograph-labs/codeatlas/.github/actions/ratchet`. Its input `mode: warn` gives warnings and no fail. Its input `coverage` is the folder with the coverage report of the base.
 
 ## Tools for agents
 

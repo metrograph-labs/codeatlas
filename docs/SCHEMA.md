@@ -516,7 +516,8 @@ A dimension is an attribute of a function, a file, a repository or a pull reques
 - The query `codeIndex` gives the value of each dimension for each function and each file outside the tests of the current snapshots. It also gives the values of each repository and each open pull request.
 - `dimensions/1` has length, parameters, size, cyclomatic complexity, nesting depth, fan-out, fan-in, type escapes and module coupling.
 - `dimensions/2` adds the cognitive complexity, the churn, the coverage and the hotspot.
-- The hotspot is the cognitive complexity times the churn times one minus the coverage. A function with no coverage value counts as not covered.
+- The hotspot is the cognitive complexity times the churn times one minus the coverage. A function with no value of the churn or the coverage has no hotspot.
+- A derived dimension names its parts (`parts`). It counts when each part counts, so it needs no check of its own.
 - `dimensions/3` adds the size in tokens (`tokens`). The count of syntax nodes (`nodes`) stays as a second measure, with no check.
 - `dimensions/4` adds the debt markers (`debt_marker`), the pin drift (`pin_drift`) and the pull request age (`pr_age`). It also adds the field `tenets`.
 - The field `tenets` has the numbers of the quality tenets that the dimension measures.

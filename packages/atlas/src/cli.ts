@@ -21,7 +21,7 @@
  * - `codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]`
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
  * - `codeatlas issues --db <catalog.sqlite> --repo <owner>/<name> [--limit 1] [--apply]`
- * - `codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
+ * - `codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
  * - `codeatlas tool <name> [<json input>] --db <catalog.sqlite>`
@@ -174,7 +174,7 @@ const USAGE = `Usage:
   codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
   codeatlas issues --db <catalog.sqlite> --repo <owner>/<name> [--limit 1] [--apply]
-  codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
+  codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
 
@@ -971,7 +971,7 @@ async function ratchetCommand(argv: readonly string[]): Promise<number> {
   }
   let result: RatchetReport;
   try {
-    result = await ratchet({ root: option("--root") ?? ".", base, head: option("--head") });
+    result = await ratchet({ root: option("--root") ?? ".", base, head: option("--head"), coverage: option("--coverage") });
   } catch (error) {
     console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return 2;
