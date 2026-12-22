@@ -4,5 +4,6 @@
  */
 export * from "./check.ts";
 export * from "./declarations.ts";
+export * from "./pins.ts";
 export * from "./reference.ts";
 export * from "./rerun.ts";

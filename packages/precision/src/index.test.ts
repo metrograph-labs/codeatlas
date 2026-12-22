@@ -106,7 +106,7 @@ describe("checkOf", () => {
 });
 
 describe("checkIndex", () => {
-  it("checks the index of a clone against the reference tools", () => {
+  it("checks the index of a clone against the reference tools", async () => {
     const reposDir = mkdtempSync(join(tmpdir(), "precision-"));
     folders.push(reposDir);
     const root = join(reposDir, "r");
@@ -128,7 +128,7 @@ describe("checkIndex", () => {
       ],
       modules: [{ repo: "r", path: "src/load.ts", values: { imports: 2 } }],
     };
-    const report = checkIndex(index, { reposDir, seed: "test", at: "2026-11-08T00:00:00Z", churnUntil: new Map([["r", { until, days: 90 }]]) });
+    const report = await checkIndex(index, { reposDir, seed: "test", at: "2026-11-08T00:00:00Z", churnUntil: new Map([["r", { until, days: 90 }]]) });
     const by = new Map(report.checks.map((c) => [c.dimension, c]));
     expect([...by.keys()]).toEqual(["length", "params", "cyclomatic", "depth", "cognitive", "fan_out", "unsafe_types", "tokens", "churn", "fan_in", "imports"]);
     expect(by.get("params")).toMatchObject({ agree: 3, checked: 3, unmatched: 1 });
@@ -142,7 +142,7 @@ describe("checkIndex", () => {
     expect(by.get("fan_in")).toMatchObject({ checked: 0, counts: false });
     expect(by.get("imports")).toMatchObject({ agree: 1, checked: 1 });
     // The same seed draws the same sample
-    expect(checkIndex(index, { reposDir, seed: "test", at: "x" }).checks).toEqual(checkIndex(index, { reposDir, seed: "test", at: "y" }).checks);
+    expect((await checkIndex(index, { reposDir, seed: "test", at: "x" })).checks).toEqual((await checkIndex(index, { reposDir, seed: "test", at: "y" })).checks);
     expect(precisionMarkdown(report)).toContain("| cognitive | the rule cognitive-complexity of SonarJS | 2 | 3 | 1 |");
   });
 });

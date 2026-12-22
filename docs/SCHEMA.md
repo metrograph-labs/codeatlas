@@ -536,6 +536,15 @@ A dimension is an attribute of a function, a file, a repository or a pull reques
 - `dimensions/5` counts the fan-in by declaration. Before that, two functions with one name shared their calls.
 - `dimensions/5` gives the coverage of a function only from its own record. The file must be the same at the commit of the run and at the snapshot. Before that, the line coverage of the file was the value of a function with no record.
 
+#### The check of the pin drift
+
+The command `codeatlas-precision` with `--db` checks the pin drift against git alone (`pins.ts`). The atlas reads one log for each ref. The check reads one log for each used file, and it finds the pins with `git grep`.
+
+- The sample has each repository that pins the template. Most of them have the newest template, so their drift is 0. An atlas that always gives 0 agrees with them.
+- Thus the check also draws pins of old commits of the template with a seed. It asks the atlas for the drift of a repository with that one pin.
+- A pin with a ref that git does not know has no reference value.
+- The check tests the reader and not the definition. The two sides read only the workflow files and the action files. A change of a script that an action starts does not count.
+
 #### The check of the coverage
 
 The command `codeatlas-precision --coverage` checks the coverage. Each clone needs its installed packages and its build, so the catalog job does not run this check.

@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { random, type Random } from "@mark1russell7/rigor-generators";
 import { wilson } from "@mark1russell7/rigor-statistics";
 import { declaredCallsOf, type DeclaredFunction } from "./declarations.ts";
+import { atlasDrifts, drawnPins, pinDriftReader, type TemplateScan } from "./pins.ts";
 import { importsOf, matchFunction, referenceOf, tokenLinesOf, type ReferenceFile, type ReferenceFunction } from "./reference.ts";
 
 /** The version of the checks. A new check or a new reference tool gives a new version. */
-export const PRECISION_VERSION: string = "precision/4";
+export const PRECISION_VERSION: string = "precision/5";
 
 /** A dimension counts when the Wilson lower bound of its agreement is this value or more. */
 export const PRECISION_GATE: number = 0.9;
@@ -38,10 +39,18 @@ export interface IndexModule {
   readonly values: Readonly<Record<string, number>>;
 }
 
+/** One row of the repository index of the atlas. */
+export interface IndexRepo {
+  readonly repo: string;
+  readonly values: Readonly<Record<string, number>>;
+}
+
 /** The index of the atlas: the output of the command `dimensions`. */
 export interface CodeIndexFile {
   readonly functions: readonly IndexFunction[];
   readonly modules: readonly IndexModule[];
+  /** The repositories. An index from before `dimensions/4` has none. */
+  readonly repos?: readonly IndexRepo[];
 }
 
 /** One value that does not agree. */
@@ -155,6 +164,17 @@ function referencesOf(root: string, wanted: readonly DeclaredFunction[]): readon
   }
 }
 
+/** The inputs of the check of the pin drift: the repositories that pin the template, and drawn pins of its history. */
+async function pinDriftInputs(index: CodeIndexFile, rng: Random, size: number, reposDir: string, template: TemplateScan): Promise<CheckInput[]> {
+  const pinned = (index.repos ?? []).filter((row) => row.values["pin_drift"] !== undefined);
+  const reader = pinDriftReader(reposDir, template);
+  const live = rng.fork("repos").sample(pinned, Math.min(size, pinned.length)).map((row): CheckInput => ({ place: row.repo, atlas: row.values["pin_drift"], reference: reader.ofRepo(row.repo) }));
+  const root = join(reposDir, template.repo);
+  const pins = drawnPins(root, template.commit, rng.fork("pins"), size);
+  const drifts = await atlasDrifts(root, template, pins);
+  return [...live, ...pins.map((pin, i): CheckInput => ({ place: `${pin.target}@${pin.ref.slice(0, 7)}`, atlas: drifts[i], reference: reader.ofUses([pin]) }))];
+}
+
 /** The inputs of the checks that do not come from the index. */
 export interface CheckOptions {
   /** The folder with a clone of each repository, at the commit of its snapshot. */
@@ -164,10 +184,12 @@ export interface CheckOptions {
   readonly at: string;
   /** The end of the churn window of each repository, from the table `churn_run`. */
   readonly churnUntil?: ReadonlyMap<string, { readonly until: string; readonly days: number }>;
+  /** The scan of the template in the catalog. With no value, the pin drift has no check. */
+  readonly template?: TemplateScan;
 }
 
 /** This function checks each dimension that has an independent tool, on a seeded sample of the index. */
-export function checkIndex(index: CodeIndexFile, options: CheckOptions): PrecisionReport {
+export async function checkIndex(index: CodeIndexFile, options: CheckOptions): Promise<PrecisionReport> {
   const size = options.size ?? SAMPLE_SIZE;
   const rng = random(options.seed);
   const population = index.functions.filter((f) => CHECKED_EXTENSIONS.test(f.path));
@@ -247,6 +269,7 @@ export function checkIndex(index: CodeIndexFile, options: CheckOptions): Precisi
     return { place: `${m.repo}:${m.path}`, atlas: m.values["imports"], reference };
   });
   checks.push(checkOf("imports", "ts.preProcessFile of the TypeScript compiler", importInputs));
+  if (options.template !== undefined) checks.push(checkOf("pin_drift", "git log of each used file of the template alone", await pinDriftInputs(index, rng.fork("pin-drift"), size, options.reposDir, options.template)));
   return { version: PRECISION_VERSION, seed: options.seed, at: options.at, checks };
 }
 
