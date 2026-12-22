@@ -1,0 +1,2 @@
+{"repo":"ireko","path":"packages/site/src/playground/fuzz.ts","line":8,"name":"random","home":"random","reason":"The mulberry32 of rigor-generators 0.2.10: 40000 draws over 2000 seeds are the same. The site is a private package, so it can import the home.","at":"2026-12-22"}
+{"repo":"crawler","path":"packages/polite-crawler/eval/session-result.mts","line":239,"name":"median","home":"statistics","reason":"Same as median of rigor-statistics 0.2.44 on 20000 lists. The copy gives null for an empty list, and the home throws.","at":"2026-12-22"}

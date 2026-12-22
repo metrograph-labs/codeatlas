@@ -1,6 +1,6 @@
 # Moves to check: the first run of Layer 2 on the functions with copies or shared names
 
-This file lists the moves of `subset-1.jsonl` to a published home. A label is not a proof. The owners checked 50 of the first 157 moves, and 8 of them were right (`owners-1.jsonl`). The owners also found 5 copies that are not in the list (`missed-1.jsonl`).
+This file lists the moves of `subset-1.jsonl` to a published home. A label is not a proof. The owners checked 50 of the first 157 moves, and 8 of them were right (`owners-1.jsonl`). The owners also found 5 copies that are not in the list (`missed-1.jsonl`). A second round checked 36 more moves, and 3 of them were right (`owners-2.jsonl`).
 
 The file has no move of a function whose body calls a function of the home. Such a function uses the home for its general part, and the rest is local policy. `moveOf` gives it the kind `uses the home`. An import alone is not a use: a function in a file that imports the home can be a full copy.
 
