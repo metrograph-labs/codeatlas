@@ -81,7 +81,7 @@ describe("the tools of agents", () => {
 
   it("serves each tool over MCP, and each one changes nothing", () => {
     const host = createMcpHost({ modules: [tools.module], surface: { namespaces: ["atlas"] }, readOnly: true, name: "codeatlas", version: "0.1.0" });
-    expect(host.tools().map((t) => t.name).sort()).toEqual(["atlas.copies", "atlas.find", "atlas.homes", "atlas.importers", "atlas.repos"]);
+    expect(host.tools().map((t) => t.name).sort()).toEqual(["atlas.copies", "atlas.find", "atlas.homes", "atlas.importers", "atlas.repos", "atlas.tenets"]);
   });
 
   it("opens the catalog to read only", () => {

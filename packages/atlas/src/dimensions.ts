@@ -6,9 +6,11 @@
 import { quantile, wilson } from "@mark1russell7/rigor-statistics";
 import { CHURN_DAYS } from "./churn.ts";
 import type { CatalogQuery } from "./query.ts";
+import { PIN_AGE_LIMIT, pinAge } from "./templates.ts";
+import { debtMarkers, PULL_AGE_LIMIT, pullAges } from "./tenets.ts";
 
 /** The version of the dimension catalog. A new dimension or a new definition gives a new version. */
-export const DIMENSIONS_VERSION: string = "dimensions/3";
+export const DIMENSIONS_VERSION: string = "dimensions/4";
 
 /** A dimension counts when the Wilson lower bound of its precision check is this value or more. */
 export const DIMENSION_PRECISION_GATE: number = 0.9;
@@ -17,7 +19,7 @@ export const DIMENSION_PRECISION_GATE: number = 0.9;
 export type Extractor = "parser" | "git" | "ci" | "derived" | "model";
 
 /** The thing that a dimension measures. */
-export type DimensionScope = "function" | "module";
+export type DimensionScope = "function" | "module" | "repository" | "pull-request";
 
 /** The result of a check of a dimension against an independent source. */
 export interface DimensionPrecision {
@@ -52,13 +54,18 @@ export interface Dimension {
   readonly source: string;
   /** True when a high value is a risk. */
   readonly higherIsWorse: boolean;
+  /**
+   * The numbers of the tenets that the dimension measures, for the tenet checks of `tenets.ts`. A tenet is a numbered
+   * rule of quality. A dimension with no number measures no tenet.
+   */
+  readonly tenets?: readonly number[];
   /** The last check of the precision, or null before the first check. */
   readonly precision: DimensionPrecision | null;
   /** Only for a dimension that does not count: the cause and the next step. */
   readonly gap?: DimensionGap;
 }
 
-/** The dimensions of `dimensions/3`. Each one comes from the parser, the git history or the CI, with no model tokens. */
+/** The dimensions of `dimensions/4`. Each one comes from the parser, the git history or the CI, with no model tokens. */
 export const DIMENSIONS: readonly Dimension[] = [
   {
     id: "length",
@@ -200,6 +207,7 @@ export const DIMENSIONS: readonly Dimension[] = [
     extractor: "ci",
     source: "coverage_function.hits, coverage_file.lines_covered",
     higherIsWorse: false,
+    tenets: [6],
     precision: null,
     gap: {
       cause: "Few repositories put a function report of their coverage on `main`. No second tool measures the coverage of a function.",
@@ -234,6 +242,47 @@ export const DIMENSIONS: readonly Dimension[] = [
     higherIsWorse: true,
     precision: { method: "ts.preProcessFile of the TypeScript compiler", agree: 200, checked: 200, at: "2026-11-09" },
   },
+  {
+    id: "debt_marker",
+    title: "Open debt markers",
+    definition: "The comment lines of a file with a TODO, FIXME, HACK or XXX that names no issue and no date.",
+    unit: "markers",
+    scope: "module",
+    extractor: "parser",
+    source: "marker.kind, marker.text",
+    higherIsWorse: true,
+    tenets: [3],
+    precision: { method: "a model that read the comment of each hit in 9 npm packages that the rule was not made on (labels/debt-markers-1.jsonl)", agree: 69, checked: 70, at: "2026-12-22" },
+  },
+  {
+    id: "pin_drift",
+    title: "Pin drift",
+    definition: `The age of the oldest change of the shared template that a repository does not have. The limit is ${PIN_AGE_LIMIT} days.`,
+    unit: "days",
+    scope: "repository",
+    extractor: "git",
+    source: "template_pin, template_version, template_change",
+    higherIsWorse: true,
+    tenets: [5],
+    precision: null,
+    gap: {
+      cause: "No independent source gives the age of the oldest missing change of a pin.",
+      next: "Read the history of each used file of the template with git alone, for a sample of the pins, and compare the days.",
+      item: "CA30",
+    },
+  },
+  {
+    id: "pr_age",
+    title: "Pull request age",
+    definition: `The days from the creation of an open pull request to the read. A draft counts too. The limit is ${PULL_AGE_LIMIT} days.`,
+    unit: "days",
+    scope: "pull-request",
+    extractor: "ci",
+    source: "pull_run.at, open_pull.created_at",
+    higherIsWorse: true,
+    tenets: [8],
+    precision: { method: "the REST API of GitHub, for pull requests over the limit (labels/pull-age-1.jsonl)", agree: 40, checked: 40, at: "2026-12-22" },
+  },
 ];
 
 /** The marker kinds of the dimension `unsafe_types`. */
@@ -259,16 +308,33 @@ export interface ModuleIndexRow {
   readonly values: Readonly<Record<string, number>>;
 }
 
+/** The values of the repository dimensions of one repository. */
+export interface RepoIndexRow {
+  readonly repo: string;
+  readonly values: Readonly<Record<string, number>>;
+}
+
+/** The values of the pull request dimensions of one open pull request. */
+export interface PullIndexRow {
+  readonly repo: string;
+  readonly number: number;
+  readonly values: Readonly<Record<string, number>>;
+}
+
 /** The index of the current snapshots. */
 export interface CodeIndex {
   readonly version: string;
   readonly functions: readonly FunctionIndexRow[];
+  /** Each file outside the tests. A file with no import has no value of `imports`. */
   readonly modules: readonly ModuleIndexRow[];
+  /** Each repository with a pin of the template that the catalog knows. */
+  readonly repos: readonly RepoIndexRow[];
+  readonly pulls: readonly PullIndexRow[];
 }
 
 const lastName = (callee: string): string => callee.slice(callee.lastIndexOf(".") + 1);
 
-/** This function gives the index of each function and each file outside the tests of the current snapshots. */
+/** This function gives the index of each function, file, repository and open pull request of the current snapshots. */
 export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
   const symbols = await q
     .selectFrom("current_file as f")
@@ -328,9 +394,8 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
     .where("f.test", "=", 0)
     .select(["f.repo as repo", "f.path as path", (eb) => eb.fn.count<number>("i.specifier").distinct().as("n")])
     .groupBy(["f.repo", "f.path"])
-    .orderBy("repo")
-    .orderBy("path")
     .execute();
+  const files = await q.selectFrom("current_file").where("test", "=", 0).select(["repo", "path"]).orderBy("repo").orderBy("path").execute();
 
   const outOf = new Map(fanOut.map((row) => [`${row.blob}\0${row.caller}`, Number(row.n)]));
   const inOf = new Map<string, number>();
@@ -377,8 +442,16 @@ export async function codeIndex(q: CatalogQuery): Promise<CodeIndex> {
       },
     };
   });
-  const modules = imports.map((row): ModuleIndexRow => ({ repo: row.repo, path: row.path, values: { imports: Number(row.n) } }));
-  return { version: DIMENSIONS_VERSION, functions, modules };
+  const importsOf = new Map(imports.map((row) => [`${row.repo}\0${row.path}`, Number(row.n)]));
+  const debtOf = new Map<string, number>();
+  for (const debt of await debtMarkers(q)) if (!debt.named) debtOf.set(`${debt.repo}\0${debt.path}`, (debtOf.get(`${debt.repo}\0${debt.path}`) ?? 0) + 1);
+  const modules = files.map(({ repo, path }): ModuleIndexRow => {
+    const count = importsOf.get(`${repo}\0${path}`);
+    return { repo, path, values: { ...(count === undefined ? {} : { imports: count }), debt_marker: debtOf.get(`${repo}\0${path}`) ?? 0 } };
+  });
+  const repos = (await pinAge(q)).repos.map((row): RepoIndexRow => ({ repo: row.repo, values: { pin_drift: row.days } }));
+  const pulls = (await pullAges(q)).map((pull): PullIndexRow => ({ repo: pull.repo, number: pull.number, values: { pr_age: pull.days } }));
+  return { version: DIMENSIONS_VERSION, functions, modules, repos, pulls };
 }
 
 /** The distribution of one dimension over the index. */
@@ -388,7 +461,7 @@ export interface DimensionSummary {
   readonly median: number;
   readonly p95: number;
   readonly max: number;
-  /** The place with the highest value: `repo:path:line`, or the empty text for no value. */
+  /** The place with the highest value: `repo:path:line`, `repo:path`, `repo` or `repo#number`. No value gives the empty text. */
   readonly top: string;
   /** True when the precision check passed the gate. */
   readonly counts: boolean;
@@ -401,21 +474,36 @@ export function dimensionCounts(dimension: Dimension): boolean {
   return wilson(precision.agree, precision.checked).low >= DIMENSION_PRECISION_GATE;
 }
 
+/** One row of the index of any scope, with the text of its place. */
+interface PlacedRow {
+  readonly place: string;
+  readonly values: Readonly<Record<string, number>>;
+}
+
+/** This function gives the rows of the index of each scope. */
+function rowsOfScopes(index: CodeIndex): Readonly<Record<DimensionScope, readonly PlacedRow[]>> {
+  return {
+    function: index.functions.map((row) => ({ place: `${row.repo}:${row.path}:${row.line}`, values: row.values })),
+    module: index.modules.map((row) => ({ place: `${row.repo}:${row.path}`, values: row.values })),
+    repository: index.repos.map((row) => ({ place: row.repo, values: row.values })),
+    "pull-request": index.pulls.map((row) => ({ place: `${row.repo}#${row.number}`, values: row.values })),
+  };
+}
+
 /** This function gives the distribution of each dimension of `dimensions` over the index. */
 export function dimensionSummaries(index: CodeIndex, dimensions: readonly Dimension[] = DIMENSIONS): DimensionSummary[] {
+  const rowsOf = rowsOfScopes(index);
   return dimensions.map((dimension): DimensionSummary => {
-    const rows: readonly { readonly repo: string; readonly path: string; readonly line?: number; readonly values: Readonly<Record<string, number>> }[] =
-      dimension.scope === "function" ? index.functions : index.modules;
     const values: number[] = [];
     let top = "";
     let max = Number.NEGATIVE_INFINITY;
-    for (const row of rows) {
+    for (const row of rowsOf[dimension.scope]) {
       const value = row.values[dimension.id];
       if (value === undefined) continue;
       values.push(value);
       if (value > max) {
         max = value;
-        top = row.line === undefined ? `${row.repo}:${row.path}` : `${row.repo}:${row.path}:${row.line}`;
+        top = row.place;
       }
     }
     const counts = dimensionCounts(dimension);

@@ -13,6 +13,7 @@ import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlac
 import type { CatalogQuery } from "./query.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
+import { tenetExport, type TenetExport } from "./tenets.ts";
 
 /** The effects of each tool: it reads the catalog and changes nothing. */
 export const CATALOG_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog"]), writes: Object.freeze([]), idempotent: true, destructive: false });
@@ -215,6 +216,26 @@ const ImportersOutput: z.ZodType<{ importers: ImportPlace[] }> = z.object({
   importers: z.array(z.object({ repo: z.string(), path: z.string(), line: z.number(), kind: z.string() })),
 });
 
+const TenetsInput = z.object({ repo: z.string().optional().describe("Only the rows of this repository. The totals stay the totals of all repositories") });
+
+const TenetsOutput: z.ZodType<TenetExport> = z.object({
+  version: z.string(),
+  repos: z.number().describe("The repositories of the catalog"),
+  checks: z.array(
+    z.object({
+      id: z.enum(["debt-marker", "pin-drift", "ci-coverage", "pr-age"]),
+      tenets: z.array(z.number()),
+      dimension: z.string(),
+      unit: z.string(),
+      rule: z.string().describe("The rule that a unit passes"),
+      at: z.string().nullable(),
+      total: z.object({ numerator: z.number(), denominator: z.number(), low: z.number().nullable(), high: z.number().nullable() }),
+      repos: z.array(z.object({ repo: z.string(), owner: z.string().nullable(), numerator: z.number(), denominator: z.number(), skipped: z.number().optional() })),
+      unread: z.array(z.object({ repo: z.string(), owner: z.string().nullable(), cause: z.string() })).describe("The repositories whose read failed. They are not a pass"),
+    }),
+  ),
+});
+
 const meta = (description: string, effects: Effects = CATALOG_READ_EFFECTS) => ({ description, args: [], shorts: {}, output: "json", effects });
 
 const RescanInput = z.object({
@@ -303,6 +324,18 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(ImportersOutput)
       .meta(meta("Give each import of a specifier in all repositories, test files included"))
       .handler(async (input) => ({ importers: (await importersOf(q, input.specifier)).slice(0, TOOL_ROW_LIMIT) }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "tenets"])
+      .input(TenetsInput)
+      .output(TenetsOutput)
+      .meta(meta("Give the tenet checks: for each quality check, the units that pass and the units that apply in each repository"))
+      .handler(async (input) => {
+        const result = await tenetExport(q);
+        if (input.repo === undefined) return result;
+        const own = (row: { readonly repo: string }): boolean => row.repo === input.repo;
+        return { ...result, checks: result.checks.map((check) => ({ ...check, repos: check.repos.filter(own), unread: check.unread.filter(own) })) };
+      })
       .build(),
   ]);
 }

@@ -15,6 +15,10 @@ import type { RoadmapRecord } from "./roadmaps.ts";
 import type { StampCheck, TemplateRecords, TemplateVersions } from "./templates.ts";
 import type { ConventionsCheck } from "./conventions.ts";
 import type { CoverageRun } from "./coverage.ts";
+import type { OpenPull } from "./pulls.ts";
+
+/** The table that a read of a snapshot fills, for a read that failed. */
+export type ReadSubject = "coverage_run" | "open_pull";
 
 /**
  * The version of the tables. A scan with the option `rebuild` drops a database of another version and makes new
@@ -161,6 +165,18 @@ CREATE TABLE IF NOT EXISTS churn_run (
 CREATE TABLE IF NOT EXISTS churn (
   snapshot TEXT NOT NULL REFERENCES snapshot(id), path TEXT NOT NULL, commits INTEGER NOT NULL, authors INTEGER NOT NULL,
   last_at TEXT NOT NULL, PRIMARY KEY (snapshot, path)
+);
+-- The open pull requests of the repository at the time of the read. A snapshot with no pull_run row has no read
+CREATE TABLE IF NOT EXISTS pull_run (
+  snapshot TEXT PRIMARY KEY REFERENCES snapshot(id), at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS open_pull (
+  snapshot TEXT NOT NULL REFERENCES snapshot(id), number INTEGER NOT NULL, created_at TEXT NOT NULL, draft INTEGER NOT NULL,
+  PRIMARY KEY (snapshot, number)
+);
+-- A read of a snapshot that failed, with its cause: the table that it fills is its subject
+CREATE TABLE IF NOT EXISTS read_miss (
+  snapshot TEXT NOT NULL REFERENCES snapshot(id), subject TEXT NOT NULL, cause TEXT NOT NULL, PRIMARY KEY (snapshot, subject)
 );
 CREATE TABLE IF NOT EXISTS label (
   subject TEXT NOT NULL, task TEXT NOT NULL, "by" TEXT NOT NULL, label TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (subject, task, "by")
@@ -499,6 +515,31 @@ export class Catalog {
       const insert = this.db.prepare("INSERT INTO churn (snapshot, path, commits, authors, last_at) VALUES (?, ?, ?, ?, ?)");
       for (const c of churn) insert.run(snapshot, c.path, c.commits, c.authors, c.lastAt);
     });
+  }
+
+  /**
+   * This method writes the open pull requests of the repository of a snapshot, read at the time `at`. A read that
+   * failed is a text with its cause. It removes the rows of the read before it, so an old read does not look current.
+   */
+  putPulls(snapshot: string, at: string, pulls: readonly OpenPull[] | string): void {
+    transaction(this.db, () => {
+      for (const table of ["pull_run", "open_pull"]) this.db.prepare(`DELETE FROM ${table} WHERE snapshot = ?`).run(snapshot);
+      this.#putMiss(snapshot, "open_pull", typeof pulls === "string" ? pulls : undefined);
+      if (typeof pulls === "string") return;
+      this.db.prepare("INSERT INTO pull_run (snapshot, at) VALUES (?, ?)").run(snapshot, at);
+      const insert = this.db.prepare("INSERT INTO open_pull (snapshot, number, created_at, draft) VALUES (?, ?, ?, ?)");
+      for (const pull of pulls) insert.run(snapshot, pull.number, pull.createdAt, pull.draft ? 1 : 0);
+    });
+  }
+
+  /** This method records that the read of the coverage of a snapshot failed with `cause`, or that it did not fail. */
+  putCoverageMiss(snapshot: string, cause: string | undefined): void {
+    transaction(this.db, () => this.#putMiss(snapshot, "coverage_run", cause));
+  }
+
+  #putMiss(snapshot: string, subject: ReadSubject, cause: string | undefined): void {
+    this.db.prepare("DELETE FROM read_miss WHERE snapshot = ? AND subject = ?").run(snapshot, subject);
+    if (cause !== undefined) this.db.prepare("INSERT INTO read_miss (snapshot, subject, cause) VALUES (?, ?, ?)").run(snapshot, subject, cause);
   }
 
   putCoverage(snapshot: string, run: CoverageRun): void {

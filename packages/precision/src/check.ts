@@ -240,10 +240,8 @@ export function checkIndex(index: CodeIndexFile, options: CheckOptions): Precisi
   checks.push(checkOf("fan_in", "the calls of the name in each file of the repository, from the TypeScript compiler", fanInInputs));
 
   // The module coupling: the imports of the TypeScript compiler
-  const modules = rng.fork("modules").sample(
-    index.modules.filter((m) => CHECKED_EXTENSIONS.test(m.path)),
-    Math.min(size, index.modules.length),
-  );
+  const importers = index.modules.filter((m) => CHECKED_EXTENSIONS.test(m.path) && m.values["imports"] !== undefined);
+  const modules = rng.fork("modules").sample(importers, Math.min(size, importers.length));
   const importInputs = modules.map((m): CheckInput => {
     let reference: number | undefined;
     try {
