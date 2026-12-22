@@ -336,7 +336,7 @@ const FindingsOutput: z.ZodType<FindingsOutputValue> = z.object({
 
 const RatchetInput = z.object({
   path: z.string().min(1).describe("The absolute path of a checkout of the repository"),
-  base: z.string().min(1).describe("The branch or commit that the change goes into, for example origin/main"),
+  base: z.string().min(1).optional().describe("The branch or commit that the change goes into, for example origin/main. The default is the main branch of origin, and in CI the commit before the change"),
   head: z.string().min(1).optional().describe("The changed commit. The default is HEAD"),
   coverage: z.string().min(1).optional().describe("The absolute path of the folder with the coverage report of the base (coverage-final.json). With it, a hotspot cannot get more complex"),
 });

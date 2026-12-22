@@ -41,7 +41,7 @@ node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
 node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kinds.md
 node packages/atlas/src/cli.ts issues --db catalog.sqlite --repo <owner>/<name> [--limit 1] [--apply]
-node packages/atlas/src/cli.ts ratchet --base origin/main [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
+node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
@@ -100,6 +100,10 @@ To keep a function over a limit, write it with its reason in the root `package.j
 ```json
 { "ratchet": { "allow": [{ "function": "src/table.ts#rowOf", "reason": "One case for each kind of row" }] } }
 ```
+
+With no option `--base`, the ratchet finds the commit before the change. In CI, this is the first parent of a push or of the merge commit of a pull request. On a computer, it is the main branch of `origin`.
+
+The script `lint` of this repository starts the ratchet. The shared CI has a step for that script, so a broken rule fails the check `CI OK`. The ruleset of `main` needs that check. The workflow `ratchet.yml` adds the summary table, and it can add the rule of the hotspots.
 
 The exit code is 1 for a broken rule, and 2 when git or the parser gives no read. In CI, a repository uses the action `metrograph-labs/codeatlas/.github/actions/ratchet`. Its input `mode: warn` gives warnings and no fail. Its input `coverage` is the folder with the coverage report of the base.
 

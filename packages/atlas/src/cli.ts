@@ -21,7 +21,7 @@
  * - `codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]`
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
  * - `codeatlas issues --db <catalog.sqlite> --repo <owner>/<name> [--limit 1] [--apply]`
- * - `codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
+ * - `codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
  * - `codeatlas tool <name> [<json input>] --db <catalog.sqlite>`
@@ -53,7 +53,7 @@
  * tenet checks: the units that pass and the units that apply, of each check and each repository.
  * The command drift writes the drift of each repository from the template, and the share of the current repositories.
  * The command ratchet compares the functions of a change with the merge base. Its exit code is 1 for a broken rule, and 2
- * when it has no read. With `--warn`, a broken rule gives a warning and the exit code 0.
+ * when it has no read. The default base is the commit before the change (`ratchet-base.ts`). With `--warn`, a broken rule gives a warning and the exit code 0.
  * The command issues prints the steps that bring the issues of a repository in step with its findings. Only with
  * `--apply` does it write on GitHub.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
@@ -177,7 +177,7 @@ const USAGE = `Usage:
   codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
   codeatlas issues --db <catalog.sqlite> --repo <owner>/<name> [--limit 1] [--apply]
-  codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
+  codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
 
@@ -991,14 +991,13 @@ async function apiKindsCommand(argv: readonly string[]): Promise<number> {
 /** This function checks the ratchet of a change. A no read is not a pass, also with `--warn`. */
 async function ratchetCommand(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-  const base = option("--base");
-  if (base === undefined) {
+  if (argv.includes("--base") && option("--base") === undefined) {
     notes.line(USAGE);
     return 2;
   }
   let result: RatchetReport;
   try {
-    result = await ratchet({ root: option("--root") ?? ".", base, head: option("--head"), coverage: option("--coverage") });
+    result = await ratchet({ root: option("--root") ?? ".", base: option("--base"), head: option("--head"), coverage: option("--coverage") });
   } catch (error) {
     printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return 2;
@@ -1009,7 +1008,7 @@ async function ratchetCommand(argv: readonly string[]): Promise<number> {
   const markdown = option("--markdown");
   if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
   if (markdown !== undefined) writeFileSync(markdown, ratchetMarkdown(result));
-  notes.line(`ratchet: ${result.verdict}, ${result.functions} functions in ${result.files} changed files, ${result.added.length} new over a limit`);
+  notes.line(`ratchet: ${result.verdict}, ${result.functions} functions in ${result.files} changed files since ${result.base.slice(0, 10)}, ${result.added.length} new over a limit`);
   if (result.verdict === "no-read") return 2;
   return result.verdict === "fail" && !warn ? 1 : 0;
 }

@@ -14,6 +14,7 @@ import { churnLogArgs, churnOfLog, CHURN_DAYS } from "./churn.ts";
 import { coverageOfDir } from "./coverage.ts";
 import { factsOf, type FunctionFact } from "./facts.ts";
 import { ATLAS_SCOPE } from "./gh.ts";
+import { defaultBase } from "./ratchet-base.ts";
 import { RATCHET_DIMENSIONS, type RatchetDimension, type RatchetFunction, type RatchetValues } from "./ratchet-function.ts";
 import { hotspotAnnotations, hotspotLines, hotspotReading, type HotspotReading } from "./ratchet-hotspot.ts";
 import { hasGeneratedHeader, isSource, linguistGenerated, MAX_BYTES, TEST } from "./scan.ts";
@@ -193,8 +194,8 @@ export function allowancesOf(manifest: string): RatchetAllowance[] {
 export interface RatchetOptions {
   /** The folder of the checkout. */
   readonly root: string;
-  /** The branch or commit that the change goes into. The check compares with the merge base. */
-  readonly base: string;
+  /** The branch or commit that the change goes into. The check compares with the merge base. The default is `defaultBase`. */
+  readonly base?: string | undefined;
   /** The changed commit. The default is `HEAD`. */
   readonly head?: string | undefined;
   /** The folder of the coverage report of the base (`coverage-final.json`). With no folder, the hotspot rule does not run. */
@@ -251,7 +252,7 @@ async function hotspotsOf(root: string, base: string, coverage: string, pairs: R
 async function check(options: RatchetOptions): Promise<RatchetReport> {
   const { root } = options;
   const head = await commitOf(root, options.head ?? "HEAD");
-  const base = (await git(root, ["merge-base", await commitOf(root, options.base), head])).trim();
+  const base = (await git(root, ["merge-base", await commitOf(root, options.base ?? (await defaultBase((args) => git(root, args)))), head])).trim();
   const diff = changedFilesOf(await git(root, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, head]));
   const sources = diff.filter((file) => isSource(file.path) && !TEST.test(file.path));
   const allFiles = (await git(root, ["ls-files", "-z"])).split("\0").filter((file) => file !== "");

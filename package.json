@@ -13,6 +13,7 @@
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r run typecheck && pnpm run typecheck:scripts",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json",
+    "lint": "node packages/atlas/src/cli.ts ratchet",
     "lint:ste": "ste-lint",
     "check:boundaries": "depcruise --config .dependency-cruiser.ts packages",
     "check:api": "api-report check",
