@@ -94,6 +94,8 @@ export { FAN_IN_SITES_METRIC, fanInKey, fanInOf, repoFanIn } from "./fan-in.ts";
 export type { FanInFile, FanInPackage, FanInSymbol, RepoFanIn } from "./fan-in.ts";
 export { DIMENSION_PRECISION_GATE, DIMENSIONS, DIMENSIONS_VERSION, codeIndex, dimensionCatalog, dimensionCounts, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
 export type { CodeIndex, Dimension, DimensionCatalog, DimensionGap, DimensionPrecision, DimensionRow, DimensionScope, DimensionSummary, Extractor, FunctionIndexRow, ModuleIndexRow, PullIndexRow, RepoIndexRow } from "./dimensions.ts";
+export { formulaLeads, formulaLeadsMarkdown } from "./formula-leads.ts";
+export type { FormulaLeads } from "./formula-leads.ts";
 export { KNOWN_FORMULAS, formulaHome } from "./formula-homes.ts";
 export type { FormulaHome, KnownFormula } from "./formula-homes.ts";
 export {

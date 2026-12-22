@@ -15,6 +15,7 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | `owner-homes-1.jsonl` | The home of each of the 50 functions with an owner verdict, from that verdict. It is a labeled sample for CA12. |
 | `finds-1.jsonl` | The fixed recall benchmark: the 16 real copies that the owners moved, 8 from `owners-1.jsonl` and 8 from `missed-1.jsonl`. |
 | `formula-leads-1.md` | The first 30 formula leads (CA15), grouped by their home, for the owners to read. |
+| `formula-leads-2.md` | The second round: 32 leads with a home and with no verdict (CA15). The command `codeatlas formulas --leads` wrote it from the local clones of 40 public repositories, on 2026-12-22. |
 | `formulas-1.jsonl` | The owner verdicts of the formula leads (CA15): the hash of the class, the verdict, the reason and the day. |
 | `debt-markers-1.jsonl` | The verdict on each of the 70 hits of the debt marker rule in 9 npm packages. The rows have no text of the comments. |
 | `pull-age-1.jsonl` | The check of 40 pull requests older than 7 days against the REST API of GitHub. |
@@ -207,7 +208,7 @@ The field `owner` of `members-1.jsonl` has the verdict of the owner of each of t
 
 ## The formula leads (CA15)
 
-The command `codeatlas formulas` gives the classes of formula skeletons. The first 30 classes go to their owners as leads to read.
+The command `codeatlas formulas` gives the classes of formula skeletons. The first 30 classes go to their owners as leads to read. The option `--leads` writes the next round. It has only the classes with a home and with no verdict, because only they test the table of known formulas.
 
 - In the first round, the words of the paths gave the home. Since `formulas/2`, a table of known formulas gives it (`formula-homes.ts`). A lead whose formula is not in the table names no home.
 - The table is right for the 19 copies of the first round that it knows, and it gives no home to the 6 wrong classes. These verdicts also made the table, so this is not its precision.

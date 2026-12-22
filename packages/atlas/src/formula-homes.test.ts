@@ -63,6 +63,23 @@ describe("formulaHome", () => {
     expect(formulaHome("(* (* N:2 V ) call( G:Math.asin call( G:Math.sqrt (+ (** call( G:Math.sin V ) N:2 ) V ) ) ) )")?.area).toBe("geography");
     expect(formulaHome("(/ call( G:Math.round (* V N:100 ) ) N:10 )")).toBeNull();
   });
+
+  it.each([
+    ["(/ call( G:Math.round (* (/ V V ) N:10 ) ) N:10 )", "plain-text"],
+    ["call( V (/ call( G:Math.round (* V N:1000 ) ) N:1000 ) )", "plain-text"],
+    ["call( G:Math.min (- V N:1 ) call( G:Math.floor (* V V ) ) )", "statistics"],
+    ["(+ V (** (- V V ) N:2 ) )", "statistics"],
+    ["(* (/ V V ) call( G:Math.sqrt (+ (/ (* V (- N:1 V ) ) V ) (/ V (* (* N:4 V ) V ) ) ) ) )", "statistics"],
+    ["(| (| (<< (- V N:1980 ) N:9 ) (<< (+ call( V ) N:1 ) N:5 ) ) call( V ) )", "files"],
+    ["(* call( G:Math.ceil (/ V N:512 ) ) N:512 )", "files"],
+    ["(+ (** call( G:Math.sin (/ V N:2 ) ) N:2 ) (* (* call( G:Math.cos V ) call( G:Math.cos V ) ) (** call( G:Math.sin (/ V N:2 ) ) N:2 ) ) )", "geography"],
+    ["(- call( G:Math.min (+ V V ) (+ V V ) ) call( G:Math.max V V ) )", "geometry"],
+    ["call( G:Math.max N:0 call( G:Math.min N:1 (/ (+ (* (- V V ) V ) (* (- V V ) V ) ) V ) ) )", "geometry"],
+    ["call( G:Math.sign (- (* (- V V ) (- V V ) ) (* (- V V ) (- V V ) ) ) )", "exact-math"],
+    ["(% (+ (% V V ) V ) V )", "exact-math"],
+  ])("gives the home of %s", (skeleton, area) => {
+    expect(formulaHome(skeleton)?.area).toBe(area);
+  });
 });
 
 describe("KNOWN_FORMULAS", () => {

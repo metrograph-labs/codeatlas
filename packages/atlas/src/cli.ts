@@ -104,6 +104,7 @@ import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from
 import { scanRepoInto } from "./rescan.ts";
 import { conventionsBreaks, conventionsMarkdown } from "./conventions.ts";
 import { codeIndex, dimensionCatalog, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
+import { formulaLeads, formulaLeadsMarkdown } from "./formula-leads.ts";
 import { formulaReport, formulasMarkdown, type FormulaVerdict, type OwnerFind } from "./formulas.ts";
 import { plannedDuplication, plannedMarkdown } from "./planned.ts";
 import { pullsOfOwners } from "./pulls.ts";
@@ -168,7 +169,7 @@ const USAGE = `Usage:
   codeatlas breaks --db <catalog.sqlite> [--out breaks.json] [--markdown breaks.md]
   codeatlas planned --db <catalog.sqlite> [--out planned.json] [--markdown planned.md] [--min 0.25]
   codeatlas dimensions --db <catalog.sqlite> [--out dimensions.json] [--markdown dimensions.md] [--catalog site-dimensions.json]
-  codeatlas formulas --db <catalog.sqlite> --finds <finds.jsonl> [--verdicts <verdicts.jsonl>] [--out formulas.json] [--markdown formulas.md] [--top 30]
+  codeatlas formulas --db <catalog.sqlite> --finds <finds.jsonl> [--verdicts <verdicts.jsonl>] [--out formulas.json] [--markdown formulas.md] [--leads leads.md] [--top 30]
   codeatlas fan-out --db <catalog.sqlite> --prompt <version> --model <id> --budget <tokens> [--judged <a.jsonl,b.jsonl>] [--out plan.json] [--markdown plan.md]
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
@@ -848,7 +849,8 @@ function jsonLines<T>(path: string | undefined): T[] {
 
 /**
  * This function writes the formula classes of the catalog `--db` as JSON `--out` and Markdown `--markdown`. The recall
- * comes from the owner finds `--finds`, and the precision from the owner verdicts `--verdicts`.
+ * comes from the owner finds `--finds`, and the precision from the owner verdicts `--verdicts`. The file `--leads` gets
+ * the next leads for the owners.
  */
 async function formulas(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -861,11 +863,14 @@ async function formulas(argv: readonly string[]): Promise<number> {
   }
   const catalog = readOnlyCatalog(db);
   try {
-    const report = await formulaReport(queryOf(catalog), jsonLines<OwnerFind>(finds), jsonLines<FormulaVerdict>(option("--verdicts")));
+    const verdicts = jsonLines<FormulaVerdict>(option("--verdicts"));
+    const report = await formulaReport(queryOf(catalog), jsonLines<OwnerFind>(finds), verdicts);
     const out = option("--out");
     const markdown = option("--markdown");
     if (out !== undefined) writeFileSync(out, `${JSON.stringify(report)}\n`);
     if (markdown !== undefined) writeFileSync(markdown, formulasMarkdown(report, top));
+    const leads = option("--leads");
+    if (leads !== undefined) writeFileSync(leads, formulaLeadsMarkdown(formulaLeads(report.version, report.classes, verdicts, top)));
     const recall = report.recall.map((r) => `${r.recalled} of ${r.total} at ${r.floor}`).join(", ");
     notes.line(`formulas: ${report.classes.length} classes, recall ${recall}, copy ${report.precision.copy.decision}, home ${report.precision.home.decision}`);
     return 0;
