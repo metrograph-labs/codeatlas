@@ -119,12 +119,12 @@ function selfOf(scope: DeclScope): Self {
   return "unknown";
 }
 
-const textOf = (node: unknown): string | undefined => (isNode(node) && (node.type === "Identifier" || node.type === "StringLiteral") ? String(node["value"]) : undefined);
+const identifierText = (node: unknown): string | undefined => (isNode(node) && (node.type === "Identifier" || node.type === "StringLiteral") ? String(node["value"]) : undefined);
 
 /** This function gives the name of a member: a name, a private name with its `#`, or a string in brackets. */
 export function memberNameOf(property: unknown): string | undefined {
   if (isNode(property) && property.type === "PrivateName") return `#${String(property["value"])}`;
-  return isNode(property) && property.type === "Computed" ? (isNode(property["expression"]) && property["expression"].type === "StringLiteral" ? textOf(property["expression"]) : undefined) : textOf(property);
+  return isNode(property) && property.type === "Computed" ? (isNode(property["expression"]) && property["expression"].type === "StringLiteral" ? identifierText(property["expression"]) : undefined) : identifierText(property);
 }
 
 const isClass = (node: AstNode): boolean => node.type === "ClassDeclaration" || node.type === "ClassExpression";
@@ -192,7 +192,7 @@ export class CallResolver {
   /** A variable with the value of `require()` is an import in JavaScript, and the walk does not follow it. */
   #requires(decl: Decl): boolean {
     const init = decl.kind === "variable" ? unwrapValue(decl.init) : undefined;
-    return isNode(init) && init.type === "CallExpression" && textOf(init["callee"]) === "require";
+    return isNode(init) && init.type === "CallExpression" && identifierText(init["callee"]) === "require";
   }
 
   /** A private name belongs to the class that declares it, also when its object is not `this`. */
@@ -278,7 +278,7 @@ export class CallResolver {
       return isNode(specifier) && specifier.type === "StringLiteral" ? { how: "module", specifier: String(specifier["value"]), name: "" } : null;
     }
     const type = typeNode(this.#returnType(node, scope));
-    return type?.type === "TsTypeReference" && textOf(type["typeName"]) === "Promise" ? this.#typeRef(firstArgument(type), scope) : null;
+    return type?.type === "TsTypeReference" && identifierText(type["typeName"]) === "Promise" ? this.#typeRef(firstArgument(type), scope) : null;
   }
 
   /** The written return type of a function of the file that the code calls by its name. */
@@ -366,14 +366,14 @@ export class CallResolver {
   #queryRef(query: unknown, scope: DeclScope): Ref {
     const module = isNode(query) && query.type === "TsImportType" && !isNode(query["qualifier"]) ? query["argument"] : undefined;
     if (isNode(module) && module.type === "StringLiteral") return { how: "module", specifier: String(module["value"]), name: "" };
-    const name = textOf(query);
+    const name = identifierText(query);
     return name === undefined ? null : this.#valueOf(name, scope);
   }
 
   /** A type of a namespace or of a module, as `atlas.Catalog`. */
   #qualifiedType(typeName: AstNode, scope: DeclScope): Ref {
-    const left = textOf(typeName["left"]);
-    const right = textOf(typeName["right"]);
+    const left = identifierText(typeName["left"]);
+    const right = identifierText(typeName["right"]);
     const module = left === undefined ? null : this.#valueOf(left, scope);
     if (module === "none") return "none";
     return module !== null && module.how === "module" && right !== undefined ? { how: "instance", specifier: module.specifier, name: right } : null;
@@ -382,7 +382,7 @@ export class CallResolver {
   #namedType(type: AstNode, scope: DeclScope): Ref {
     const typeName = type["typeName"];
     if (isNode(typeName) && typeName.type === "TsQualifiedName") return this.#qualifiedType(typeName, scope);
-    const name = textOf(typeName);
+    const name = identifierText(typeName);
     if (name === undefined) return null;
     const decl = findDecl(name, scope, "types");
     if (decl === undefined && TRANSPARENT.has(name)) return this.#typeRef(firstArgument(type), scope);
@@ -412,7 +412,7 @@ function parameterProperty(node: AstNode, name: string): AstNode | undefined {
     if (parameter.type !== "TsParameterProperty") continue;
     const param = parameter["param"];
     const target = isNode(param) && param.type === "AssignmentPattern" ? param["left"] : param;
-    if (isNode(target) && textOf(target) === name) return target;
+    if (isNode(target) && identifierText(target) === name) return target;
   }
   return undefined;
 }

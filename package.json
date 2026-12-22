@@ -18,6 +18,14 @@
     "check:api": "api-report check",
     "check:conventions": "conventions check"
   },
+  "conventions": {
+    "rules": {
+      "no-console": {
+        "baseline": 0,
+        "reason": "each command writes through its printer, so a new call of console fails the check at once"
+      }
+    }
+  },
   "sitePages": {
     "bareErrors": "fail"
   },

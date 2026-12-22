@@ -87,6 +87,7 @@ export { PLAN_STOP_WORDS, PLANNED_VERSION, planWords, plannedDuplication, planne
 export type { PlanItem, PlannedOptions, PlannedPair } from "./planned.ts";
 export { HOTSPOT_LIMIT, hotspotReading } from "./ratchet-hotspot.ts";
 export type { HotspotFacts, HotspotReading, HotspotRow } from "./ratchet-hotspot.ts";
+export { notes, printer } from "./print.ts";
 export { FAN_OUT_BATCH, FIRST_PROMPT_VERSION, JUDGMENT_COST, fanOutMarkdown, fanOutPlan, judgmentTokens, planFanOut } from "./fan-out.ts";
 export type { FanOutOptions, FanOutPlan, PaidJudgment } from "./fan-out.ts";
 export { FAN_IN_SITES_METRIC, fanInKey, fanInOf, repoFanIn } from "./fan-in.ts";

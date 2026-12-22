@@ -5,6 +5,7 @@
  * This check runs the tests of a sample of packages again. Thus each clone needs its installed packages and its build.
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import { notes } from "@mark1russell7/codeatlas";
 import { openDatabase } from "@mark1russell7/sqlite";
 import { parseArgs } from "node:util";
 import { checkIndex, PRECISION_VERSION, precisionMarkdown, SAMPLE_SIZE, type CodeIndexFile, type PrecisionReport } from "./check.ts";
@@ -48,7 +49,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     },
   });
   if (values.index === undefined || values["repos-dir"] === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const index = onlyRepos(JSON.parse(readFileSync(values.index, "utf8")) as CodeIndexFile, values.repos);
@@ -60,14 +61,14 @@ export async function main(argv: readonly string[]): Promise<number> {
   };
   const report: PrecisionReport =
     values.coverage === true
-      ? await checkCoverage(index, { ...common, packages: values.packages === undefined ? RERUN_PACKAGES : Number(values.packages), log: (line) => console.error(line) })
+      ? await checkCoverage(index, { ...common, packages: values.packages === undefined ? RERUN_PACKAGES : Number(values.packages), log: notes.line })
       : checkIndex(index, { ...common, ...(values.db === undefined ? {} : { churnUntil: churnWindows(values.db) }) });
   if (values.out !== undefined) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
   const markdown = precisionMarkdown(report);
   if (values.markdown !== undefined) writeFileSync(values.markdown, markdown);
   else process.stdout.write(markdown);
   const summary = report.checks.map((c) => `${c.dimension} ${c.agree}/${c.checked}`).join(", ");
-  console.error(`precision: ${report.checks.filter((c) => c.counts).length} of ${report.checks.length} dimensions pass the gate (${summary})`);
+  notes.line(`precision: ${report.checks.filter((c) => c.counts).length} of ${report.checks.length} dimensions pass the gate (${summary})`);
   return 0;
 }
 

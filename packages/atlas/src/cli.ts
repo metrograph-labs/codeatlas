@@ -98,6 +98,7 @@ import { buildCorpus, corpusMarkdown, corpusOfRepo } from "./corpus.ts";
 import { atlasMarkdown } from "./report.ts";
 import { mcpCommand, toolCommand } from "./tools-cli.ts";
 import { applyIssues, findingPrecision, findingsOfRepo, issuesOf, NEW_ISSUES_LIMIT, planIssues } from "./issues.ts";
+import { notes, printer } from "./print.ts";
 import { fanOutMarkdown, fanOutPlan, type PaidJudgment } from "./fan-out.ts";
 import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from "./ratchet.ts";
 import { scanRepoInto } from "./rescan.ts";
@@ -191,7 +192,7 @@ const USAGE = `Usage:
 function ownersOrExit(argv: readonly string[]): readonly string[] | number {
   const owners = ownersOption(argv);
   if (owners !== undefined && "owners" in owners) return owners.owners;
-  console.error(owners?.error ?? USAGE);
+  notes.line(owners?.error ?? USAGE);
   return 2;
 }
 
@@ -203,7 +204,7 @@ async function listOwned(owners: readonly string[]): Promise<OwnedRepo[] | undef
   try {
     return await ownedRepos(owners);
   } catch (error) {
-    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return undefined;
   }
 }
@@ -250,7 +251,7 @@ async function main(argv: readonly string[]): Promise<number> {
     if (typeof owners === "number") return owners;
     const into = rest.includes("--into") ? rest[rest.indexOf("--into") + 1] : undefined;
     if (into === undefined) {
-      console.error(USAGE);
+      notes.line(USAGE);
       return 2;
     }
     // With --only, the clone takes the repositories of that file, one name on each line, and the template
@@ -259,43 +260,43 @@ async function main(argv: readonly string[]): Promise<number> {
     let failed: string[];
     try {
       // The template gets its history, so the drift reads the content of each pin
-      ({ failed } = await clonePublic(owners, into, console.error, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only));
+      ({ failed } = await clonePublic(owners, into, notes.line, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only));
     } catch (error) {
-      console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+      printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
       return 1;
     }
-    for (const name of failed) console.log(`::warning::${name} did not clone`);
+    for (const name of failed) printer.line(`::warning::${name} did not clone`);
     return 0;
   }
   const run = COMMANDS.get(command ?? "");
   if (run !== undefined) return run(rest);
   if (command !== "build") {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const args = parseBuildArgs(rest);
   if ("error" in args) {
-    console.error(args.error);
+    notes.line(args.error);
     return 2;
   }
   const scans: RepoScan[] = [];
   for (const repo of args.repos) {
     const scan = scanRepo(repo.name, repo.path);
-    console.error(`${repo.name}: ${scan.files} files, ${scan.units.length} functions, ${scan.errors.length} parse errors`);
+    notes.line(`${repo.name}: ${scan.files} files, ${scan.units.length} functions, ${scan.errors.length} parse errors`);
     scans.push(scan);
   }
   const atlas = buildAtlas(scans, { minNodes: args.minNodes });
   writeFileSync(args.out, `${JSON.stringify(atlas, null, 1)}\n`);
   if (args.markdown !== undefined) writeFileSync(args.markdown, atlasMarkdown(atlas));
   const { totals } = atlas;
-  console.error(`atlas: ${totals.classes} clone classes, ${totals.crossRepoClasses} cross-repo, ${totals.duplicatedNodes} duplicated nodes of ${totals.nodes}`);
+  notes.line(`atlas: ${totals.classes} clone classes, ${totals.crossRepoClasses} cross-repo, ${totals.duplicatedNodes} duplicated nodes of ${totals.nodes}`);
   return 0;
 }
 
 function corpus(argv: readonly string[]): number {
   const args = parseBuildArgs(argv, subfolders, "corpus.json");
   if ("error" in args) {
-    console.error(args.error);
+    notes.line(args.error);
     return 2;
   }
   const repos = args.repos.map((repo) => corpusOfRepo(repo.name, repo.path));
@@ -304,7 +305,7 @@ function corpus(argv: readonly string[]): number {
 `);
   if (args.markdown !== undefined) writeFileSync(args.markdown, corpusMarkdown(result));
   const { totals } = result;
-  console.error(`corpus: ${totals.repos} repositories, ${totals.files} files, ${totals.kinds.source?.lines ?? 0} source lines, ${totals.kinds.test?.lines ?? 0} test lines`);
+  notes.line(`corpus: ${totals.repos} repositories, ${totals.files} files, ${totals.kinds.source?.lines ?? 0} source lines, ${totals.kinds.test?.lines ?? 0} test lines`);
   return 0;
 }
 
@@ -323,24 +324,24 @@ export function takeOption(argv: readonly string[], name: string, what: string):
 function facts(argv: readonly string[]): number {
   const cacheOption = takeOption(argv, "--cache", "a file");
   if ("error" in cacheOption) {
-    console.error(cacheOption.error);
+    notes.line(cacheOption.error);
     return 2;
   }
   const choices = FILE_CHOICES.join(" or ");
   const filesOption = takeOption(cacheOption.rest, "--files", choices);
   if ("error" in filesOption) {
-    console.error(filesOption.error);
+    notes.line(filesOption.error);
     return 2;
   }
   const choice = filesOption.value ?? "sources";
   if (!isFileChoice(choice)) {
-    console.error(`--files takes ${choices}, not ${choice}.`);
+    notes.line(`--files takes ${choices}, not ${choice}.`);
     return 2;
   }
   const cachePath = cacheOption.value;
   const args = parseBuildArgs(filesOption.rest, subfolders, "facts.jsonl");
   if ("error" in args) {
-    console.error(args.error);
+    notes.line(args.error);
     return 2;
   }
   const cache: Map<string, BlobFacts> = cachePath === undefined ? new Map() : cacheOf(readFileSync(cachePath, "utf8").split("\n"));
@@ -373,7 +374,7 @@ function facts(argv: readonly string[]): number {
   if (args.markdown !== undefined) writeFileSync(args.markdown, factsMarkdown(summary));
   const tooLarge = scans.reduce((total, scan) => total + scan.counts.tooLarge, 0);
   const generated = scans.reduce((total, scan) => total + scan.counts.generated, 0);
-  console.error(`facts: ${summary.repos} repositories, ${summary.files} files (${choice}), ${tooLarge} over the size limit, ${generated} generated, ${summary.parsed} parsed, ${summary.reused} from the cache (${known.size} known), ${summary.errors} errors, ${Math.round(ms)} ms`);
+  notes.line(`facts: ${summary.repos} repositories, ${summary.files} files (${choice}), ${tooLarge} over the size limit, ${generated} generated, ${summary.parsed} parsed, ${summary.reused} from the cache (${known.size} known), ${summary.errors} errors, ${Math.round(ms)} ms`);
   return report(gateVerdict(summary, unread));
 }
 
@@ -383,12 +384,12 @@ function facts(argv: readonly string[]): number {
  */
 function stampChecks(db: Catalog, templateRoot: string, repos: readonly { readonly path: string; readonly snapshot: string }[]): void {
   if (!existsSync(join(templateRoot, STAMP_MAIN))) {
-    console.error(`catalog: the template has no ${STAMP_MAIN}, so the stamp freshness is not known`);
+    notes.line(`catalog: the template has no ${STAMP_MAIN}, so the stamp freshness is not known`);
     return;
   }
   const sha = headOf(templateRoot);
   if (sha === null) {
-    console.error("catalog: the template checkout has no commit, so the stamp freshness is not known");
+    notes.line("catalog: the template checkout has no commit, so the stamp freshness is not known");
     return;
   }
   const errors: string[] = [];
@@ -398,13 +399,13 @@ function stampChecks(db: Catalog, templateRoot: string, repos: readonly { readon
     else db.putStampCheck(repo.snapshot, check);
   }
   const first = errors[0] === undefined ? "" : ` (first: ${errors[0]})`;
-  console.error(`catalog: stamp --check on ${repos.length} repositories, ${errors.length} with no result${first}`);
+  notes.line(`catalog: stamp --check on ${repos.length} repositories, ${errors.length} with no result${first}`);
 }
 
 function catalog(argv: readonly string[]): number {
   const args = parseBuildArgs(argv, subfolders, "catalog.sqlite");
   if ("error" in args) {
-    console.error(args.error);
+    notes.line(args.error);
     return 2;
   }
   // A database of the last run with another schema starts again from empty
@@ -416,14 +417,14 @@ function catalog(argv: readonly string[]): number {
   // The list of the files that the stamp of the template copies. Without the template in the scan, only the pins count
   const templateRoot = args.repos.find((repo) => repo.name === TEMPLATE_REPO)?.path;
   const keep = (templateRoot === undefined ? undefined : keepListOfRepo(templateRoot)) ?? [];
-  if (templateRoot !== undefined && keep.length === 0) console.error("catalog: the stamp of the template has no list KEEP, so the scan compares no files");
+  if (templateRoot !== undefined && keep.length === 0) notes.line("catalog: the stamp of the template has no list KEEP, so the scan compares no files");
   let templateSnapshot: string | undefined;
   const pinning: { readonly path: string; readonly snapshot: string }[] = [];
   const unchecked: string[] = [];
   for (const repo of args.repos) {
     // An empty repository has no commit, so it has nothing to scan. It must not stop the scan of the others
     if (headOf(repo.path) === null) {
-      console.log(`::warning::${repo.name} has no commit, so the scan skips it`);
+      printer.line(`::warning::${repo.name} has no commit, so the scan skips it`);
       continue;
     }
     const { snapshot, records, counts, conventions } = scanRepoInto(db, repo.name, repo.path, keep, scannedAt);
@@ -436,7 +437,7 @@ function catalog(argv: readonly string[]): number {
     totals.bytesParsed += counts.bytesParsed;
   }
   const firstUnchecked = unchecked[0] === undefined ? "" : ` (first: ${unchecked[0]})`;
-  console.error(`catalog: conventions check on ${args.repos.length} repositories, ${unchecked.length} with no result${firstUnchecked}`);
+  notes.line(`catalog: conventions check on ${args.repos.length} repositories, ${unchecked.length} with no result${firstUnchecked}`);
   // The content of each pin: the files of the template at each ref that a repository pins
   if (templateRoot !== undefined && templateSnapshot !== undefined) {
     const refs = (db.db.prepare("SELECT DISTINCT ref FROM current_template_pin").all() as { ref: string }[]).map((row) => row.ref);
@@ -455,11 +456,11 @@ function catalog(argv: readonly string[]): number {
   const summary = timed("summary", () => db.summary({ ...totals, ms }, (part, t) => parts.push(`summary ${part} ${Math.round(t)} ms`)));
   const unread = timed("unread", () => db.unread());
   // CI keeps only the file, so the log must be empty
-  if (timed("checkpoint", () => checkpoint(db.db, "TRUNCATE").busy)) console.error("catalog: a different connection had the file, so the file can lack the last commits");
+  if (timed("checkpoint", () => checkpoint(db.db, "TRUNCATE").busy)) notes.line("catalog: a different connection had the file, so the file can lack the last commits");
   timed("close", () => db.close());
-  console.error(`catalog: after the scan: ${parts.join(", ")}`);
+  notes.line(`catalog: after the scan: ${parts.join(", ")}`);
   if (args.markdown !== undefined) writeFileSync(args.markdown, factsMarkdown(summary));
-  console.error(`catalog: ${summary.repos} repositories, ${summary.files} files, ${summary.parsed} parsed, ${summary.reused} from the cache (${known} blobs known), ${summary.errors} errors, ${Math.round(ms)} ms`);
+  notes.line(`catalog: ${summary.repos} repositories, ${summary.files} files, ${summary.parsed} parsed, ${summary.reused} from the cache (${known} blobs known), ${summary.errors} errors, ${Math.round(ms)} ms`);
   return report(gateVerdict(summary, unread));
 }
 
@@ -472,22 +473,22 @@ async function prune(argv: readonly string[]): Promise<number> {
   const owners = ownersOrExit(argv);
   if (typeof owners === "number") return owners;
   if (path === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const repos = await listOwned(owners);
   if (repos === undefined) return 1;
   const names = repos.map((repo) => repo.name);
   if (names.length === 0) {
-    console.error(`prune: the list of the public repositories of ${owners.join(", ")} is empty, so nothing is removed`);
+    notes.line(`prune: the list of the public repositories of ${owners.join(", ")} is empty, so nothing is removed`);
     return 1;
   }
   // The prune comes before the scan, so a restored database of another schema must not stop it
   const catalog = new Catalog(path, { rebuild: true });
   try {
     const removed = catalog.pruneRepos(names);
-    if (checkpoint(catalog.db, "TRUNCATE").busy) console.error("prune: a different connection had the file, so the file can lack the last commits");
-    console.error(`prune: ${names.length} public repositories, ${removed.length} removed from the catalog`);
+    if (checkpoint(catalog.db, "TRUNCATE").busy) notes.line("prune: a different connection had the file, so the file can lack the last commits");
+    notes.line(`prune: ${names.length} public repositories, ${removed.length} removed from the catalog`);
     return 0;
   } finally {
     catalog.close();
@@ -499,7 +500,7 @@ async function sample(argv: readonly string[]): Promise<number> {
   const db = argv.includes("--db") ? argv[argv.indexOf("--db") + 1] : undefined;
   const out = argv.includes("--out") ? argv[argv.indexOf("--out") + 1] : undefined;
   if (db === undefined || out === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = new Catalog(db);
@@ -508,7 +509,7 @@ async function sample(argv: readonly string[]): Promise<number> {
     const file = sampleFile(population, SAMPLE_PLAN.seed, SAMPLE_PLAN.tasks, SAMPLE_PLAN.size);
     writeFileSync(out, `${JSON.stringify(file, null, 1)}
 `);
-    console.error(`sample: ${file.size} of ${file.population} classes, seed ${file.seed}, ${file.tasks.map((task) => `${task.task} n=${task.n}`).join(", ")}`);
+    notes.line(`sample: ${file.size} of ${file.population} classes, seed ${file.seed}, ${file.tasks.map((task) => `${task.task} n=${task.n}`).join(", ")}`);
     return 0;
   } finally {
     catalog.close();
@@ -520,7 +521,7 @@ function agreement(argv: readonly string[]): number {
   const arg = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const [samplePath, a, b, out] = [arg("--sample"), arg("--a"), arg("--b"), arg("--out")];
   if (samplePath === undefined || a === undefined || b === undefined || out === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const draft = (path: string): DraftLabel[] =>
@@ -531,12 +532,12 @@ function agreement(argv: readonly string[]): number {
   const file = agreementOf(JSON.parse(readFileSync(samplePath, "utf8")) as SampleFile, draft(a), draft(b));
   writeFileSync(out, `${JSON.stringify(file, null, 1)}\n`);
   const pct = (x: number): string => `${(100 * x).toFixed(1)}%`;
-  console.error(`agreement: other ${pct(file.other.a)} and ${pct(file.other.b)} (limit ${pct(file.other.limit)}, ${file.other.pass ? "pass" : "fail"})`);
+  notes.line(`agreement: other ${pct(file.other.a)} and ${pct(file.other.b)} (limit ${pct(file.other.limit)}, ${file.other.pass ? "pass" : "fail"})`);
   for (const task of file.tasks) {
     const k = task.kappa.kappa === undefined ? "none" : task.kappa.kappa.toFixed(3);
-    console.error(`agreement: ${task.task} n=${task.n} kappa ${k} [${task.interval.low.toFixed(3)}, ${task.interval.high.toFixed(3)}], ${task.disagree.length} disagree, audit ${task.audit.length}`);
+    notes.line(`agreement: ${task.task} n=${task.n} kappa ${k} [${task.interval.low.toFixed(3)}, ${task.interval.high.toFixed(3)}], ${task.disagree.length} disagree, audit ${task.audit.length}`);
   }
-  console.error(`agreement: the person labels ${file.person.length} items`);
+  notes.line(`agreement: the person labels ${file.person.length} items`);
   return file.other.pass ? 0 : 1;
 }
 
@@ -548,7 +549,7 @@ function verdict(argv: readonly string[]): number {
   const arg = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const [samplePath, a, agreementPath, answersPath, out] = [arg("--sample"), arg("--a"), arg("--agreement"), arg("--answers"), arg("--out")];
   if (samplePath === undefined || a === undefined || agreementPath === undefined || answersPath === undefined || out === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const lines = <T>(path: string): T[] =>
@@ -562,9 +563,9 @@ function verdict(argv: readonly string[]): number {
   writeFileSync(out, `${JSON.stringify(file, null, 1)}\n`);
   for (const task of file.tasks) {
     const state = task.pass ? "pass" : "fail";
-    console.error(`verdict: ${task.task} ${task.agree} of ${task.audited}, Wilson [${task.low.toFixed(3)}, ${task.high.toFixed(3)}], target ${task.target}, ${task.missing.length} missing: ${state}`);
+    notes.line(`verdict: ${task.task} ${task.agree} of ${task.audited}, Wilson [${task.low.toFixed(3)}, ${task.high.toFixed(3)}], target ${task.target}, ${task.missing.length} missing: ${state}`);
   }
-  console.error(`verdict: ${file.sentence.right} of ${file.sentence.checked} sentences right, ${file.truth.length} labels of the truth`);
+  notes.line(`verdict: ${file.sentence.right} of ${file.sentence.checked} sentences right, ${file.truth.length} labels of the truth`);
   return file.tasks.every((task) => task.pass) ? 0 : 1;
 }
 
@@ -585,7 +586,7 @@ async function reference(argv: readonly string[]): Promise<number> {
   const labelers = all("--labeler").map(named);
   const persons = all("--person").map(named);
   if (samplePath === undefined || out === undefined || raters.length < 3 || persons.length > 1 || [...raters, ...labelers, ...persons].includes(undefined)) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const sample = JSON.parse(readFileSync(samplePath, "utf8")) as SampleFile;
@@ -607,11 +608,11 @@ async function reference(argv: readonly string[]): Promise<number> {
   writeFileSync(out, `${JSON.stringify({ reference: file, facts, precisions }, null, 1)}
 `);
   if (markdown !== undefined) writeFileSync(markdown, referenceMarkdown(file, precisions));
-  for (const t of file.tasks) console.error(`reference: ${t.task} ${t.items} items, ${t.person} by a person, ${t.fact} by a fact (${t.factAgree} of ${t.factChecked} confirmed by the raters), ${t.raters} by the raters, ${t.unknown} unknown`);
+  for (const t of file.tasks) notes.line(`reference: ${t.task} ${t.items} items, ${t.person} by a person, ${t.fact} by a fact (${t.factAgree} of ${t.factChecked} confirmed by the raters), ${t.raters} by the raters, ${t.unknown} unknown`);
   for (const p of precisions) {
     for (const t of p.tasks) {
       const value = t.precision === null ? "not known" : t.precision.toFixed(3);
-      console.error(`precision: ${p.by} ${t.task} ${value} [${t.low.toFixed(3)}, ${t.high.toFixed(3)}] ${p.note}, ${t.hits} hits, ${t.misses} misses, ${t.unknown} unknown`);
+      notes.line(`precision: ${p.by} ${t.task} ${value} [${t.low.toFixed(3)}, ${t.high.toFixed(3)}] ${p.note}, ${t.hits} hits, ${t.misses} misses, ${t.unknown} unknown`);
     }
   }
   return 0;
@@ -625,7 +626,7 @@ function categories(argv: readonly string[]): number {
   const arg = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const [path, given, truth, markdown] = [arg("--labels"), arg("--given"), arg("--truth"), arg("--markdown")];
   if (path === undefined || given === undefined || truth === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const rows = readFileSync(path, "utf8")
@@ -635,13 +636,13 @@ function categories(argv: readonly string[]): number {
   const pairs = rows.flatMap((row) => (typeof row[given] === "string" && typeof row[truth] === "string" ? [{ given: row[given], truth: row[truth] }] : []));
   // A file with no pair is not a precision of 0: the name of a field is wrong
   if (pairs.length === 0) {
-    console.error(`categories: no line of ${path} has the fields ${given} and ${truth}`);
+    notes.line(`categories: no line of ${path} has the fields ${given} and ${truth}`);
     return 1;
   }
   const text = `${categoryTable(truth, categoriesOf(pairs)).join("\n")}\n`;
-  if (markdown === undefined) console.log(text);
+  if (markdown === undefined) printer.line(text);
   else writeFileSync(markdown, text);
-  console.error(`categories: ${pairs.length} items, ${rows.length - pairs.length} lines with no pair`);
+  notes.line(`categories: ${pairs.length} items, ${rows.length - pairs.length} lines with no pair`);
   return 0;
 }
 
@@ -656,7 +657,7 @@ async function trend(argv: readonly string[]): Promise<number> {
   const previous = option("--previous");
   const owners = ownersOption(argv);
   if (db === undefined || out === undefined || (owners !== undefined && "error" in owners)) {
-    console.error(owners !== undefined && "error" in owners ? owners.error : USAGE);
+    notes.line(owners !== undefined && "error" in owners ? owners.error : USAGE);
     return 2;
   }
   const repos = owners === undefined ? undefined : await listOwned(owners.owners);
@@ -667,10 +668,10 @@ async function trend(argv: readonly string[]): Promise<number> {
     const point = await trendPoint(queryOf(catalog.db), new Date().toISOString(), FACTS_VERSION);
     const added = addPoint(previous === undefined ? undefined : JSON.parse(readFileSync(previous, "utf8")), point);
     const file = keep === undefined ? added : filterTrend(added, keep);
-    if (keep !== undefined) console.error(`trend: ${file.points.filter((each) => each.filtered === true).length} points have filtered rows`);
+    if (keep !== undefined) notes.line(`trend: ${file.points.filter((each) => each.filtered === true).length} points have filtered rows`);
     writeFileSync(out, `${JSON.stringify(file)}
 `);
-    console.error(`trend: ${file.points.length} points, ${point.repos.length} repositories in the new point`);
+    notes.line(`trend: ${file.points.length} points, ${point.repos.length} repositories in the new point`);
     return 0;
   } finally {
     catalog.close();
@@ -683,14 +684,14 @@ async function queries(argv: readonly string[]): Promise<number> {
   const db = option("--db");
   const out = option("--out");
   if (db === undefined || out === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = new Catalog(db);
   try {
     const set = await querySet(queryOf(catalog.db), new Date().toISOString(), FACTS_VERSION);
     writeFileSync(out, `${JSON.stringify(set)}\n`);
-    console.error(`queries: ${set.exact.length} exact classes, ${set.complex.length} complex functions, ${set.markers.length} marker counts`);
+    notes.line(`queries: ${set.exact.length} exact classes, ${set.complex.length} complex functions, ${set.markers.length} marker counts`);
     return 0;
   } finally {
     catalog.close();
@@ -704,7 +705,7 @@ async function drift(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const db = option("--db");
   if (db === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = readOnlyCatalog(db);
@@ -719,9 +720,9 @@ async function drift(argv: readonly string[]): Promise<number> {
     const line = (current: number, behind: number): string => `${current} of ${current + behind}`;
     const median = lag.median === null ? "not known" : `${lag.median.behind} commits, ${lag.median.days} days`;
     const days = (value: number | null): string => (value === null ? "not known" : `${value} days`);
-    console.error(`drift: pin age p50 ${days(age.p50)}, p90 ${days(age.p90)} (${age.pass ? "pass" : "fail"}), pins ${line(freshness.current.length, freshness.behind.length)} current, copies ${line(stamp.current.length, stamp.behind.length)} current, median pin lag ${median}`);
+    notes.line(`drift: pin age p50 ${days(age.p50)}, p90 ${days(age.p90)} (${age.pass ? "pass" : "fail"}), pins ${line(freshness.current.length, freshness.behind.length)} current, copies ${line(stamp.current.length, stamp.behind.length)} current, median pin lag ${median}`);
     if (!argv.includes("--gate") || age.pass) return 0;
-    console.error(`::error::The p90 of the pin age is ${days(age.p90)}, over the limit of ${age.limit} days. Over the line: ${age.over.map((r) => `${r.repo} (${r.days} days)`).join(", ") || "none"}.`);
+    notes.line(`::error::The p90 of the pin age is ${days(age.p90)}, over the limit of ${age.limit} days. Over the line: ${age.over.map((r) => `${r.repo} (${r.days} days)`).join(", ") || "none"}.`);
     return 1;
   } finally {
     catalog.close();
@@ -734,7 +735,7 @@ async function planned(argv: readonly string[]): Promise<number> {
   const db = option("--db");
   const min = Number(option("--min") ?? "0.25");
   if (db === undefined || !Number.isFinite(min)) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = readOnlyCatalog(db);
@@ -744,7 +745,7 @@ async function planned(argv: readonly string[]): Promise<number> {
     const markdown = option("--markdown");
     if (out !== undefined) writeFileSync(out, `${JSON.stringify({ pairs })}\n`);
     if (markdown !== undefined) writeFileSync(markdown, plannedMarkdown(pairs));
-    console.error(`planned: ${pairs.length} pairs, ${pairs.filter((p) => p.kind === "both open").length} of two open plans`);
+    notes.line(`planned: ${pairs.length} pairs, ${pairs.filter((p) => p.kind === "both open").length} of two open plans`);
     return 0;
   } finally {
     catalog.close();
@@ -761,7 +762,7 @@ async function fresh(argv: readonly string[]): Promise<number> {
   if (typeof owners === "number") return owners;
   const db = option("--db");
   if (db === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const repos = await listOwned(owners);
@@ -801,10 +802,10 @@ async function fresh(argv: readonly string[]): Promise<number> {
     const markdownFile = option("--markdown");
     if (markdownFile !== undefined) writeFileSync(markdownFile, markdown);
     const failing = report.stale.filter((s) => s.fails);
-    console.error(`fresh: ${report.repos} repositories, ${report.changed.length} changed, ${failing.length} wait ${FRESHNESS_HOURS} hours or more, ${report.unread.length} not read`);
+    notes.line(`fresh: ${report.repos} repositories, ${report.changed.length} changed, ${failing.length} wait ${FRESHNESS_HOURS} hours or more, ${report.unread.length} not read`);
     if (!argv.includes("--gate")) return 0;
-    for (const s of failing) console.log(`::error::${s.repo} has the head ${s.head.slice(0, 7)} that the index does not have, for ${s.hours === null ? "a time that is not known" : `${Math.round(s.hours)} hours`}.`);
-    for (const name of report.unread) console.log(`::warning::git ls-remote could not read ${name}.`);
+    for (const s of failing) printer.line(`::error::${s.repo} has the head ${s.head.slice(0, 7)} that the index does not have, for ${s.hours === null ? "a time that is not known" : `${Math.round(s.hours)} hours`}.`);
+    for (const name of report.unread) printer.line(`::warning::git ls-remote could not read ${name}.`);
     return failing.length > 0 ? 1 : 0;
   } finally {
     catalog?.close();
@@ -816,7 +817,7 @@ async function dimensions(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const db = option("--db");
   if (db === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = readOnlyCatalog(db);
@@ -829,7 +830,7 @@ async function dimensions(argv: readonly string[]): Promise<number> {
     if (markdown !== undefined) writeFileSync(markdown, dimensionsMarkdown(summaries));
     const site = option("--catalog");
     if (site !== undefined) writeFileSync(site, `${JSON.stringify(dimensionCatalog(summaries))}\n`);
-    console.error(`dimensions: ${index.functions.length} functions, ${index.modules.length} modules, ${summaries.filter((s) => s.counts).length} of ${summaries.length} dimensions checked`);
+    notes.line(`dimensions: ${index.functions.length} functions, ${index.modules.length} modules, ${summaries.filter((s) => s.counts).length} of ${summaries.length} dimensions checked`);
     return 0;
   } finally {
     catalog.close();
@@ -855,7 +856,7 @@ async function formulas(argv: readonly string[]): Promise<number> {
   const finds = option("--finds");
   const top = Number(option("--top") ?? "30");
   if (db === undefined || finds === undefined || !Number.isInteger(top)) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = readOnlyCatalog(db);
@@ -866,7 +867,7 @@ async function formulas(argv: readonly string[]): Promise<number> {
     if (out !== undefined) writeFileSync(out, `${JSON.stringify(report)}\n`);
     if (markdown !== undefined) writeFileSync(markdown, formulasMarkdown(report, top));
     const recall = report.recall.map((r) => `${r.recalled} of ${r.total} at ${r.floor}`).join(", ");
-    console.error(`formulas: ${report.classes.length} classes, recall ${recall}, copy ${report.precision.copy.decision}, home ${report.precision.home.decision}`);
+    notes.line(`formulas: ${report.classes.length} classes, recall ${recall}, copy ${report.precision.copy.decision}, home ${report.precision.home.decision}`);
     return 0;
   } finally {
     catalog.close();
@@ -879,7 +880,7 @@ async function fanOut(argv: readonly string[]): Promise<number> {
   const [db, prompt, model] = [option("--db"), option("--prompt"), option("--model")];
   const budget = Number(option("--budget") ?? Number.NaN);
   if (db === undefined || prompt === undefined || model === undefined || !Number.isInteger(budget) || budget < 0) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = readOnlyCatalog(db);
@@ -889,7 +890,7 @@ async function fanOut(argv: readonly string[]): Promise<number> {
     const [out, markdown] = [option("--out"), option("--markdown")];
     if (out !== undefined) writeFileSync(out, `${JSON.stringify(plan)}\n`);
     if (markdown !== undefined) writeFileSync(markdown, fanOutMarkdown(plan));
-    console.error(`fan-out: ${plan.paid} of ${plan.subjects} functions paid, ${plan.batches.length} batches of about ${plan.tokens} tokens, ${plan.openTokens} tokens for all`);
+    notes.line(`fan-out: ${plan.paid} of ${plan.subjects} functions paid, ${plan.batches.length} batches of about ${plan.tokens} tokens, ${plan.openTokens} tokens for all`);
     return 0;
   } finally {
     catalog.close();
@@ -901,7 +902,7 @@ async function breaks(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const db = option("--db");
   if (db === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = readOnlyCatalog(db);
@@ -912,7 +913,7 @@ async function breaks(argv: readonly string[]): Promise<number> {
     if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
     if (markdown !== undefined) writeFileSync(markdown, conventionsMarkdown(result));
     const total = result.broken.reduce((sum, r) => sum + r.breaks, 0);
-    console.error(`breaks: ${result.clean.length} of ${result.checked} repositories clean, ${total} breaks of ${result.rules.length} rules`);
+    notes.line(`breaks: ${result.clean.length} of ${result.checked} repositories clean, ${total} breaks of ${result.rules.length} rules`);
     return 0;
   } finally {
     catalog.close();
@@ -930,7 +931,7 @@ async function coverage(argv: readonly string[]): Promise<number> {
   if (typeof owners === "number") return owners;
   const dir = option("--dir");
   if (db === undefined || dir === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const repos = await listOwned(owners);
@@ -948,7 +949,7 @@ async function coverage(argv: readonly string[]): Promise<number> {
         catalog.putCoverageMiss(s.id, undefined);
       } catch (error) {
         catalog.putCoverageMiss(s.id, String(error).split("\n")[0] ?? "");
-        console.log(`::warning::The coverage of ${s.repo} did not read: ${String(error).split("\n")[0]}`);
+        printer.line(`::warning::The coverage of ${s.repo} did not read: ${String(error).split("\n")[0]}`);
       }
     }
     const result = await coverageReport(queryOf(catalog.db));
@@ -957,7 +958,7 @@ async function coverage(argv: readonly string[]): Promise<number> {
     const markdown = option("--markdown");
     if (out !== undefined) writeFileSync(out, `${JSON.stringify({ ...result, gaps })}\n`);
     if (markdown !== undefined) writeFileSync(markdown, `${coverageMarkdown(result)}\n${coverageGapsMarkdown(gaps)}`);
-    console.error(`coverage: ${result.covered.length} of ${result.repos} repositories have a coverage artifact, ${gaps.length} have no function report`);
+    notes.line(`coverage: ${result.covered.length} of ${result.repos} repositories have a coverage artifact, ${gaps.length} have no function report`);
     return 0;
   } finally {
     catalog.close();
@@ -974,16 +975,16 @@ async function apiKindsCommand(argv: readonly string[]): Promise<number> {
   try {
     result = await apiKinds(ghFiles(), new Date().toISOString());
   } catch (error) {
-    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return 1;
   }
-  for (const row of result.noRead) console.log(`::warning::${row.repo}${row.path === null ? "" : ` ${row.path}`} did not read: ${row.reason}`);
+  for (const row of result.noRead) printer.line(`::warning::${row.repo}${row.path === null ? "" : ` ${row.path}`} did not read: ${row.reason}`);
   const out = option("--out");
   const markdown = option("--markdown");
   if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
   if (markdown !== undefined) writeFileSync(markdown, apiKindsMarkdown(result));
   const functions = result.totals.function;
-  console.error(`api-kinds: ${result.packages.length} of ${result.homes} home packages, ${functions?.names ?? 0} functions, ${functions?.reached ?? 0} with a procedure, ${result.noRead.length} not read`);
+  notes.line(`api-kinds: ${result.packages.length} of ${result.homes} home packages, ${functions?.names ?? 0} functions, ${functions?.reached ?? 0} with a procedure, ${result.noRead.length} not read`);
   return result.packages.length === 0 ? 1 : 0;
 }
 
@@ -992,23 +993,23 @@ async function ratchetCommand(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const base = option("--base");
   if (base === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   let result: RatchetReport;
   try {
     result = await ratchet({ root: option("--root") ?? ".", base, head: option("--head"), coverage: option("--coverage") });
   } catch (error) {
-    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return 2;
   }
   const warn = argv.includes("--warn") && result.verdict === "fail";
-  for (const line of ratchetAnnotations(result)) console.log(warn ? line.replace(/^::error/, "::warning") : line);
+  for (const line of ratchetAnnotations(result)) printer.line(warn ? line.replace(/^::error/, "::warning") : line);
   const out = option("--out");
   const markdown = option("--markdown");
   if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
   if (markdown !== undefined) writeFileSync(markdown, ratchetMarkdown(result));
-  console.error(`ratchet: ${result.verdict}, ${result.functions} functions in ${result.files} changed files, ${result.added.length} new over a limit`);
+  notes.line(`ratchet: ${result.verdict}, ${result.functions} functions in ${result.files} changed files, ${result.added.length} new over a limit`);
   if (result.verdict === "no-read") return 2;
   return result.verdict === "fail" && !warn ? 1 : 0;
 }
@@ -1020,7 +1021,7 @@ async function issues(argv: readonly string[]): Promise<number> {
   const [owner = "", repo = "", ...more] = (option("--repo") ?? "").split("/");
   const limit = Number(option("--limit") ?? NEW_ISSUES_LIMIT);
   if (db === undefined || !isSafeName(owner) || !isSafeName(repo) || more.length > 0 || !Number.isInteger(limit) || limit < 0) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const slug = `${owner}/${repo}`;
@@ -1032,10 +1033,10 @@ async function issues(argv: readonly string[]): Promise<number> {
     const plan = planIssues(read.findings, current, read.place, limit);
     const apply = argv.includes("--apply");
     if (apply) await applyIssues(slug, plan.steps);
-    console.log(JSON.stringify({ repo: slug, commit: read.place.commit, applied: apply, findings: read.findings.length, ...plan, precision: findingPrecision(current) }, null, 2));
+    printer.json({ repo: slug, commit: read.place.commit, applied: apply, findings: read.findings.length, ...plan, precision: findingPrecision(current) });
     return 0;
   } catch (error) {
-    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return 1;
   } finally {
     catalog.close();
@@ -1046,17 +1047,17 @@ async function issues(argv: readonly string[]): Promise<number> {
  * This function reads the open pull requests of each owner into the catalog `--db`. A repository with a failed read gets
  * its cause in place of the rows, and the log has a warning. The exit code is 1 only when no repository reads.
  */
-function pulls(argv: readonly string[]): number {
+async function pulls(argv: readonly string[]): Promise<number> {
   const db = argv.includes("--db") ? argv[argv.indexOf("--db") + 1] : undefined;
   const owners = ownersOrExit(argv);
   if (typeof owners === "number") return owners;
   if (db === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const at = new Date().toISOString();
-  const read = pullsOfOwners(owners);
-  for (const [owner, cause] of read.failed) console.log(`::warning::The pull requests of ${owner} did not read: ${cause}`);
+  const read = await pullsOfOwners(owners);
+  for (const [owner, cause] of read.failed) printer.line(`::warning::The pull requests of ${owner} did not read: ${cause}`);
   const catalog = new Catalog(db);
   try {
     const snapshots = catalog.db.prepare("SELECT s.id AS id, s.repo AS repo, r.owner AS owner FROM current_snapshot s JOIN repo r ON r.name = s.repo ORDER BY s.repo").all() as { id: string; repo: string; owner: string | null }[];
@@ -1065,13 +1066,13 @@ function pulls(argv: readonly string[]): number {
     for (const s of snapshots) {
       const list = read.pulls.get(s.repo) ?? read.failed.get(s.owner ?? "") ?? "No owner has this repository in its list of public repositories.";
       catalog.putPulls(s.id, at, list);
-      if (typeof list === "string") console.log(`::warning::The pull requests of ${s.repo} did not read: ${list}`);
+      if (typeof list === "string") printer.line(`::warning::The pull requests of ${s.repo} did not read: ${list}`);
       else {
         repos++;
         open += list.length;
       }
     }
-    console.error(`pulls: ${open} open pull requests in ${repos} of ${snapshots.length} repositories`);
+    notes.line(`pulls: ${open} open pull requests in ${repos} of ${snapshots.length} repositories`);
     return snapshots.length > 0 && repos === 0 ? 1 : 0;
   } finally {
     catalog.close();
@@ -1087,14 +1088,14 @@ async function size(argv: readonly string[]): Promise<number> {
   try {
     result = await readCorpusSize(owners, new Date().toISOString());
   } catch (error) {
-    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return 1;
   }
   const out = option("--out");
   const markdown = option("--markdown");
   if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
   if (markdown !== undefined) writeFileSync(markdown, corpusSizeMarkdown(result));
-  console.error(`size: ${result.publicActive.repos} public repositories in use, ${result.publicActive.bytes} bytes, ${result.privateActive === null ? "no read of private repositories" : `${result.privateActive.repos} private`}`);
+  notes.line(`size: ${result.publicActive.repos} public repositories in use, ${result.publicActive.bytes} bytes, ${result.privateActive === null ? "no read of private repositories" : `${result.privateActive.repos} private`}`);
   return 0;
 }
 
@@ -1103,7 +1104,7 @@ async function tenets(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const db = option("--db");
   if (db === undefined) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   const catalog = readOnlyCatalog(db);
@@ -1113,7 +1114,7 @@ async function tenets(argv: readonly string[]): Promise<number> {
     const markdown = option("--markdown");
     if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
     if (markdown !== undefined) writeFileSync(markdown, tenetsMarkdown(result));
-    console.error(`tenets: ${result.checks.map((check) => `${check.id} ${check.total.numerator}/${check.total.denominator}, ${check.unread.length} not read`).join("; ")}`);
+    notes.line(`tenets: ${result.checks.map((check) => `${check.id} ${check.total.numerator}/${check.total.denominator}, ${check.unread.length} not read`).join("; ")}`);
     return 0;
   } finally {
     catalog.close();
@@ -1133,7 +1134,7 @@ async function previousTrendCommand(argv: readonly string[]): Promise<number> {
   const out = option("--out");
   const workflow = option("--workflow") ?? "pages.yml";
   if (repo === undefined || out === undefined || !isSafeName(repo)) {
-    console.error(USAGE);
+    notes.line(USAGE);
     return 2;
   }
   // In CI the current owner and the repository come from GitHub. Each other run takes the first owner of the list
@@ -1145,14 +1146,14 @@ async function previousTrendCommand(argv: readonly string[]): Promise<number> {
     const result = await previousTrend({ owners, current, repo, repository, workflow, dir }, DEFAULT_IO);
     if (result.kind === "found") {
       writeFileSync(out, result.text);
-      console.error(`previous-trend: the trend comes from ${result.source}`);
+      notes.line(`previous-trend: the trend comes from ${result.source}`);
       return 0;
     }
     if (result.kind === "first") {
-      console.error(`previous-trend: ${repository} has no successful run of ${workflow} on main, and no site has a trend: ${result.tried.join(", ")}`);
+      notes.line(`previous-trend: ${repository} has no successful run of ${workflow} on main, and no site has a trend: ${result.tried.join(", ")}`);
       return FIRST_DEPLOY_EXIT;
     }
-    console.log(`::error::${result.error}`);
+    printer.line(`::error::${result.error}`);
     return 1;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1161,7 +1162,7 @@ async function previousTrendCommand(argv: readonly string[]): Promise<number> {
 
 /** This function prints the annotations of the gates, and gives the exit code. */
 function report(verdict: GateVerdict): number {
-  for (const line of verdict.lines) console.log(line);
+  for (const line of verdict.lines) printer.line(line);
   return verdict.exit;
 }
 

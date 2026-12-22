@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { gh } from "./gh.ts";
+import { notes } from "./print.ts";
 import { LOGINS, sharedNames } from "./owners.ts";
 
 /** The arguments of `git clone` for a repository with no options: the history with no blobs, for the churn. */
@@ -131,7 +132,7 @@ export function ownerOfCheckout(root: string): string | null {
 export async function clonePublic(
   owners: readonly string[],
   into: string,
-  log: (line: string) => void = console.error,
+  log: (line: string) => void = notes.line,
   options: Readonly<Record<string, readonly string[]>> = {},
   only?: ReadonlySet<string>,
 ): Promise<{ cloned: string[]; failed: string[] }> {

@@ -126,6 +126,10 @@ describe("the telemetry of a call", () => {
         ["gh repo list", 2, undefined, SpanStatusCode.UNSET],
         ["gh api", 1, "404", SpanStatusCode.ERROR],
       ]);
+      // A try that starts again is a record of the logger in the trace of its call. A final failure is only on the span
+      const records = await capture.logRecords();
+      expect(records.map((r) => [r.eventName, r.severityText, r.attributes["codeatlas.gh.command"], r.attributes["codeatlas.gh.try"], r.attributes["error.type"]])).toEqual([["codeatlas.gh.retry", "WARN", "gh repo list", 1, "504"]]);
+      expect(records[0]?.spanContext?.traceId).toBe(spans[0]?.spanContext().traceId);
       const points = await capture.metricPoints();
       const outcomes = (name: string) => points.filter((p) => p.name === name).map((p) => `${p.attributes["codeatlas.gh.command"]} ${p.attributes["codeatlas.gh.outcome"]}`);
       expect(new Set(outcomes(GH_TRIES_METRIC))).toEqual(new Set(["gh repo list transient", "gh repo list ok", "gh api failed"]));

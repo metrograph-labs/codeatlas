@@ -254,6 +254,9 @@ importers:
       '@mark1russell7/sqlite':
         specifier: ^0.8.0
         version: 0.8.2(@opentelemetry/api@1.10.0)
+      '@mark1russell7/text':
+        specifier: ^0.0.40
+        version: 0.0.40
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0

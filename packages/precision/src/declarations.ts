@@ -154,14 +154,14 @@ function functionOf(declaration: ts.Declaration): FunctionNode | undefined {
 /** The name of a function, as the atlas gives it: its own name, or the name of the declaration that holds it. */
 export function nameOf(node: FunctionNode): string | undefined {
   if (ts.isConstructorDeclaration(node)) return "constructor";
-  if (node.name !== undefined) return textOf(node.name);
+  if (node.name !== undefined) return nameText(node.name);
   let holder: ts.Node = node.parent;
   while (ts.isParenthesizedExpression(holder) || ts.isAsExpression(holder) || ts.isSatisfiesExpression(holder)) holder = holder.parent;
-  if (ts.isVariableDeclaration(holder) || ts.isPropertyDeclaration(holder) || ts.isPropertyAssignment(holder)) return textOf(holder.name);
+  if (ts.isVariableDeclaration(holder) || ts.isPropertyDeclaration(holder) || ts.isPropertyAssignment(holder)) return nameText(holder.name);
   return undefined;
 }
 
-const textOf = (name: ts.Node): string | undefined => (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name) ? name.text.replace(/^#/, "") : undefined);
+const nameText = (name: ts.Node): string | undefined => (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name) ? name.text.replace(/^#/, "") : undefined);
 
 /** The name of the callee, for the symbol of the checker. */
 function calleeName(node: ts.Expression): ts.Node | undefined {
@@ -202,7 +202,7 @@ export function declaredCallsOf(root: string, wanted: readonly DeclaredFunction[
     }
     const name = calleeName(node.expression);
     if (name === undefined) return;
-    const text = textOf(name) ?? "";
+    const text = nameText(name) ?? "";
     // A name of an import can be different from the name of the function, so the checker reads each call of a name
     if (!names.has(text) && !(ts.isIdentifier(name) && name.parent === node)) return;
     let symbol = checker.getSymbolAtLocation(name);
