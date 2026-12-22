@@ -35,6 +35,7 @@ node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --ma
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
 node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kinds.md
+node packages/atlas/src/cli.ts ratchet --base origin/main [--root <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
@@ -56,6 +57,31 @@ The atlas reads each owner of `packages/atlas/src/owners.ts`: `mark1russell7` an
 
 The command `previous-trend` reads the trend of the last deploy. It reads the Pages site of each owner, the current owner first. When each site gives 404, it reads the Pages artifact of the last deploy. Its exit code is 3 only for a repository with no deploy.
 
+## The ratchet of the functions
+
+The command `ratchet` compares the functions of a change with the merge base. It has two rules:
+
+- A new function is at most at each limit.
+- The total excess of the repository does not rise. The excess of a function is its value over the limit, or 0.
+
+| Dimension | Limit | Source of the limit |
+| --- | --- | --- |
+| Cognitive complexity | 15 | The default of the SonarJS rule `cognitive-complexity` |
+| Cyclomatic complexity | 20 | The default of the ESLint rule `complexity` |
+| Nesting depth | 4 | The default of the ESLint rule `max-depth` |
+
+An earlier function over a limit does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name.
+
+An unchanged file has the same excess before and after. Thus the check reads only the changed files, and it needs no stored baseline.
+
+To keep a function over a limit, write it with its reason in the root `package.json`. The ratchet then does not count this function:
+
+```json
+{ "ratchet": { "allow": [{ "function": "src/table.ts#rowOf", "reason": "One case for each kind of row" }] } }
+```
+
+The exit code is 1 for a broken rule, and 2 when git or the parser gives no read. In CI, a repository uses the action `metrograph-labs/codeatlas/.github/actions/ratchet`. Its input `mode: warn` gives warnings and no fail.
+
 ## Tools for agents
 
 An agent can ask the catalog in place of reading the code again. The tools read the catalog and change nothing, except `atlas.rescan`.
@@ -69,6 +95,7 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.nearPairs` | The pairs of near copies in all repositories, the most common code first. |
 | `atlas.homes` | The functions outside their homes of the map of homes. |
 | `atlas.importers` | Each import of a specifier. |
+| `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
 | `atlas.rescan` | A new scan of one repository of the catalog from a local clone. Only new blobs are parsed. |
 
 Each catalog run of CI keeps its catalog for 14 days as the artifact `catalog`. Download it, then serve the tools or call one:

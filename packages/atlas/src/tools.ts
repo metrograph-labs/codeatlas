@@ -12,6 +12,7 @@ import { homeCandidates, type HomeCandidate } from "./candidates.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
+import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
 
@@ -20,6 +21,9 @@ export const CATALOG_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freez
 
 /** The effects of `atlas.rescan`: it reads a checkout and writes the catalog. A second call with no new commit changes nothing. */
 export const CATALOG_WRITE_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs"]), writes: Object.freeze(["catalog"]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.ratchet`: it reads a checkout with git and changes nothing. */
+export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["fs"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The most rows that one answer of a tool gives. A larger answer costs the tokens of the agent. */
 export const TOOL_ROW_LIMIT = 200;
@@ -269,6 +273,33 @@ const RescanOutput: z.ZodType<RescanResult> = z.object({
   ms: z.number(),
 });
 
+const RatchetInput = z.object({
+  path: z.string().min(1).describe("The absolute path of a checkout of the repository"),
+  base: z.string().min(1).describe("The branch or commit that the change goes into, for example origin/main"),
+  head: z.string().min(1).optional().describe("The changed commit. The default is HEAD"),
+});
+
+const RatchetNumbers = z.object({ cognitive: z.number(), cyclomatic: z.number(), depth: z.number() });
+
+const RatchetRows = z.array(
+  z.object({ path: z.string(), name: z.string(), line: z.number(), dimension: z.enum(RATCHET_DIMENSIONS), before: z.number().nullable(), after: z.number(), limit: z.number() }),
+);
+
+const RatchetOutput: z.ZodType<RatchetReport> = z.object({
+  version: z.string(),
+  base: z.string(),
+  head: z.string(),
+  limits: RatchetNumbers,
+  files: z.number(),
+  functions: z.number(),
+  allowed: z.array(z.object({ function: z.string(), reason: z.string() })),
+  unread: z.array(z.object({ path: z.string(), side: z.enum(["before", "after"]), error: z.string() })),
+  added: RatchetRows.describe("The new functions over a limit"),
+  worse: RatchetRows.describe("The functions with more excess than before"),
+  rise: RatchetNumbers.describe("The change of the total excess over the limits"),
+  verdict: z.enum(["pass", "fail", "no-read"]),
+});
+
 /** The options of `atlasTools`. */
 export interface AtlasToolsOptions {
   /** A catalog that the tools can write. With it, the package has `atlas.rescan`. */
@@ -349,6 +380,13 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
           })),
         };
       })
+      .build(),
+    createProcedure()
+      .path(["atlas", "ratchet"])
+      .input(RatchetInput)
+      .output(RatchetOutput)
+      .meta(meta("Check a change before its pull request: no new function over a limit, and no rise of the total excess of the repository", CHECKOUT_READ_EFFECTS))
+      .handler(async (input) => ratchet({ root: input.path, base: input.base, head: input.head }))
       .build(),
     createProcedure()
       .path(["atlas", "importers"])

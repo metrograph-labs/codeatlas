@@ -18,6 +18,7 @@
  * - `codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]`
  * - `codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]`
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
+ * - `codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
  * - `codeatlas tool <name> [<json input>] --db <catalog.sqlite>`
@@ -46,6 +47,8 @@
  * The command api-kinds counts the public API of each home package by kind, with the share that a procedure reaches.
  * The command size counts the repositories of the owners and the bytes of their languages, from the GitHub API.
  * The command drift writes the drift of each repository from the template, and the share of the current repositories.
+ * The command ratchet compares the functions of a change with the merge base. Its exit code is 1 for a broken rule, and 2
+ * when it has no read. With `--warn`, a broken rule gives a warning and the exit code 0.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
  */
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -87,6 +90,7 @@ import { coverageGaps, coverageGapsMarkdown, coverageMarkdown, coverageOfRepo, c
 import { buildCorpus, corpusMarkdown, corpusOfRepo } from "./corpus.ts";
 import { atlasMarkdown } from "./report.ts";
 import { mcpCommand, toolCommand } from "./tools-cli.ts";
+import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from "./ratchet.ts";
 import { scanRepoInto } from "./rescan.ts";
 import { conventionsBreaks, conventionsMarkdown } from "./conventions.ts";
 import { codeIndex, dimensionCatalog, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
@@ -157,6 +161,7 @@ const USAGE = `Usage:
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
   codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
+  codeatlas ratchet --base <ref> [--head <ref>] [--root <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
 
@@ -188,6 +193,37 @@ async function listOwned(owners: readonly string[]): Promise<OwnedRepo[] | undef
   }
 }
 
+/** A command: it reads its options and gives the exit code. */
+type Command = (argv: readonly string[]) => number | Promise<number>;
+
+/** The commands that read their own options, by name. */
+const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
+  ["previous-trend", previousTrendCommand],
+  ["corpus", corpus],
+  ["facts", facts],
+  ["catalog", catalog],
+  ["sample", sample],
+  ["agreement", agreement],
+  ["verdict", verdict],
+  ["reference", reference],
+  ["categories", categories],
+  ["trend", trend],
+  ["drift", drift],
+  ["breaks", breaks],
+  ["coverage", coverage],
+  ["prune", prune],
+  ["size", size],
+  ["api-kinds", apiKindsCommand],
+  ["planned", planned],
+  ["formulas", formulas],
+  ["dimensions", dimensions],
+  ["fresh", fresh],
+  ["ratchet", ratchetCommand],
+  ["queries", queries],
+  ["mcp", mcpCommand],
+  ["tool", toolCommand],
+]);
+
 async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
   if (command === "clone") {
@@ -212,29 +248,8 @@ async function main(argv: readonly string[]): Promise<number> {
     for (const name of failed) console.log(`::warning::${name} did not clone`);
     return 0;
   }
-  if (command === "previous-trend") return previousTrendCommand(rest);
-  if (command === "corpus") return corpus(rest);
-  if (command === "facts") return facts(rest);
-  if (command === "catalog") return catalog(rest);
-  if (command === "sample") return sample(rest);
-  if (command === "agreement") return agreement(rest);
-  if (command === "verdict") return verdict(rest);
-  if (command === "reference") return reference(rest);
-  if (command === "categories") return categories(rest);
-  if (command === "trend") return trend(rest);
-  if (command === "drift") return drift(rest);
-  if (command === "breaks") return breaks(rest);
-  if (command === "coverage") return coverage(rest);
-  if (command === "prune") return prune(rest);
-  if (command === "size") return size(rest);
-  if (command === "api-kinds") return apiKindsCommand(rest);
-  if (command === "planned") return planned(rest);
-  if (command === "formulas") return formulas(rest);
-  if (command === "dimensions") return dimensions(rest);
-  if (command === "fresh") return fresh(rest);
-  if (command === "queries") return queries(rest);
-  if (command === "mcp") return mcpCommand(rest);
-  if (command === "tool") return toolCommand(rest);
+  const run = COMMANDS.get(command ?? "");
+  if (run !== undefined) return run(rest);
   if (command !== "build") {
     console.error(USAGE);
     return 2;
@@ -926,6 +941,32 @@ async function apiKindsCommand(argv: readonly string[]): Promise<number> {
   const functions = result.totals.function;
   console.error(`api-kinds: ${result.packages.length} of ${result.homes} home packages, ${functions?.names ?? 0} functions, ${functions?.reached ?? 0} with a procedure, ${result.noRead.length} not read`);
   return result.packages.length === 0 ? 1 : 0;
+}
+
+/** This function checks the ratchet of a change. A no read is not a pass, also with `--warn`. */
+async function ratchetCommand(argv: readonly string[]): Promise<number> {
+  const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const base = option("--base");
+  if (base === undefined) {
+    console.error(USAGE);
+    return 2;
+  }
+  let result: RatchetReport;
+  try {
+    result = await ratchet({ root: option("--root") ?? ".", base, head: option("--head") });
+  } catch (error) {
+    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    return 2;
+  }
+  const warn = argv.includes("--warn") && result.verdict === "fail";
+  for (const line of ratchetAnnotations(result)) console.log(warn ? line.replace(/^::error/, "::warning") : line);
+  const out = option("--out");
+  const markdown = option("--markdown");
+  if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
+  if (markdown !== undefined) writeFileSync(markdown, ratchetMarkdown(result));
+  console.error(`ratchet: ${result.verdict}, ${result.functions} functions in ${result.files} changed files, ${result.added.length} new over a limit`);
+  if (result.verdict === "no-read") return 2;
+  return result.verdict === "fail" && !warn ? 1 : 0;
 }
 
 /** This function writes the count and the bytes of the repositories of the owners. */
