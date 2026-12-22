@@ -64,7 +64,7 @@ The pilot labels each function of three repositories with the population rule of
 
 ## Round 2 of the owner verdicts
 
-`owners-2.jsonl` has the verdicts of the 56 moves of 11 repositories (2026-12-22): `AsyncBrowserContext` 17, `template` 14, `ireko` 7, `crawler` 6, `headroom` 6, and one each of `concat-src`, `cue`, `grafana-infra`, `splay`, `splay-react` and `ts-base`. One agent read each copy and its home at the current `main`.
+`owners-2.jsonl` has the verdicts of the 56 moves of 11 repositories (2026-12-22). `AsyncBrowserContext` has 17, `template` 14, `ireko` 7, `crawler` 6 and `headroom` 6. There is one each of `concat-src`, `cue`, `grafana-infra`, `splay`, `splay-react` and `ts-base`. One agent read each copy and its home at the current `main`.
 
 - 17 are right: 0.304 [0.199, 0.433]. 12 of them are one copy: the linter `ste-lint` in `AsyncBrowserContext`.
 - Without that copy, 5 of 44 are right: 0.114 [0.050, 0.240]. For 4 of the 5, the copy is gone already.
