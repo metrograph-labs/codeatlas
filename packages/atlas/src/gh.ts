@@ -47,7 +47,7 @@ export class GhError extends Error {
   }
 }
 
-/** The HTTP status that an error output names, and whether a new try can succeed. */
+/** The HTTP status that an error output names, and if a new try can succeed. */
 export interface GhFault {
   readonly status: number | null;
   readonly transient: boolean;

@@ -1,6 +1,6 @@
 /**
- * The size of the repositories of the owners: the count and the bytes of the public repositories in use, the private
- * repositories in use, the archived repositories and the forks. The bytes come from the languages that GitHub counts.
+ * The size of the repositories of the owners. It is the count and the bytes of each group: public in use, private in
+ * use, archived and forks. The bytes come from the languages that GitHub counts.
  *
  * A token sees only its own repositories. The token of a workflow sees no private repository, and GitHub does not
  * tell that it hides one. Thus a read with no private repository gives null for the private part, and not zero.

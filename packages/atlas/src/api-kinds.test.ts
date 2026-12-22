@@ -150,6 +150,13 @@ describe("apiKinds", () => {
     expect(apiKindsMarkdown(result)).toContain("- `o/math` `packages/b/test/api/public-api.txt`: HTTP 502");
   });
 
+  it("does not guess a repository for a package when the repository of its home did not read", async () => {
+    const files = filesOf({ [WRAPS_REPO]: WRAPS, "o/io": { "test/api/public-api.txt": report("@s/io") } });
+    const result = await apiKinds(files, "x", [{ area: "io", title: "Input", repo: "o/lost", packages: ["@s/io"] }]);
+    expect(files.reads).toEqual([WRAPS_REPO, "o/lost"]);
+    expect([result.packages, result.noReport, result.noRead.map((row) => row.repo)]).toEqual([[], [], ["o/lost"]]);
+  });
+
   it("fails with no wrap, because a share against no wrap is false", async () => {
     await expect(apiKinds(filesOf({ [WRAPS_REPO]: {} }), "x", HOMES)).rejects.toThrow("No manifest of a wrap read");
   });

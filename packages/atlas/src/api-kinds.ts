@@ -167,8 +167,10 @@ const reasonOf = (error: unknown): string => String(error instanceof Error ? err
 
 /**
  * This function reads the API report of each home package and counts its declarations by kind, by area and in total.
- * A package that the repository of its home does not have can be in a repository with its own name, so the read looks
- * there next. It throws when no wrap reads, because a share against no wrap is false. Each other read that fails is in `noRead`.
+ * A package that its home does not have can be in a repository with its own name, so the read looks
+ * there next. It does not look there when the repository of the home did not read.
+ *
+ * The function throws when no wrap reads, because a share against no wrap is false. Each other failed read is in `noRead`.
  */
 export async function apiKinds(files: ApiFiles, measuredAt: string, homes: readonly ApiHome[] = HOMES): Promise<ApiKindsReport> {
   const noRead: { repo: string; path: string | null; reason: string }[] = [];
@@ -216,7 +218,8 @@ export async function apiKinds(files: ApiFiles, measuredAt: string, homes: reado
   };
   const first = new Set([...wanted.values()].flatMap((home) => [home.repo, ...(home.alsoIn ?? [])]));
   for (const repo of [...first].sort()) await readRepo(repo, false);
-  const guesses = [...wanted].filter(([name]) => !have.has(name)).map(([name, home]) => `${home.repo.split("/")[0]}/${name.split("/").at(-1)}`);
+  const unread = new Set(noRead.filter((row) => row.path === null).map((row) => row.repo));
+  const guesses = [...wanted].filter(([name, home]) => !have.has(name) && !unread.has(home.repo)).map(([name, home]) => `${home.repo.split("/")[0]}/${name.split("/").at(-1)}`);
   for (const repo of [...new Set(guesses)].filter((repo) => !first.has(repo)).sort()) await readRepo(repo, true);
   const failed = new Set(noRead.map((row) => row.repo));
   const areas = homes.flatMap((home): AreaKinds[] => {
