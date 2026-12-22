@@ -171,6 +171,10 @@ Each name of the global scope that the code of a blob uses, with one row for eac
 - A label, a key of an object, the name of a member and a type position of TypeScript are not uses. A name of JSX in lowercase is a tag of HTML, not a use.
 - A member of `globalThis`, `window`, `self` or `global` is also a use of the member name, when the file does not bind the object.
 - Thus `const WS = globalThis.WebSocket; new WS(url)` gives a `read` of `globalThis` and a `read` of `WebSocket`. The callee `WS` is bound.
+- Since `facts/6`, a member of an alias of the global object is also a use of the member name. After `var root = self || window`, `root.WebSocket` gives a `read` of `WebSocket`.
+- A name is an alias when each value that the file gives to it is a global object, another alias or no object. One or more of the values is a global object. No object is `null`, `undefined`, `false`, `this` or an empty object.
+- The parameter of a function that the code calls in place gets the value of its argument, as in `(function (root) {})(window)`.
+- The scan does not follow an alias through a parameter of another function, through a member or into another file.
 - A write is a `read`. The object of a member is a `read`, so `JSON.parse(text)` gives a `read` of `JSON`.
 - The scan keeps no list of the names of a topic. A query of the catalog selects the names of its topic, as the transport classes of a browser.
 - The table does not change `CATALOG_SCHEMA`. A database of `codeatlas/2` gets it when it opens, and the new facts version fills it for each blob.

@@ -261,6 +261,51 @@ describe("globals", () => {
     expect(names("function post(self) { self.postMessage(1); } const window = {}; new window.WebSocket();")).toEqual([]);
   });
 
+  it("follows an alias of the global object, as the published code of phoenix makes it", () => {
+    const text = `
+var globalSelf = typeof self !== "undefined" ? self : null;
+var phxWindow = typeof window !== "undefined" ? window : null;
+var global = globalSelf || phxWindow || global;
+var Socket = class { constructor(opts) { this.transport = opts.transport || global.WebSocket || LongPoll; } };
+var request = () => new global.XMLHttpRequest();
+`;
+    expect(names(text, "lib/phoenix.js")).toEqual(["LongPoll read", "WebSocket read", "XMLHttpRequest new", "self read", "self typeof", "window read", "window typeof"]);
+  });
+
+  it("follows the argument of a function that the code calls in place, as event-source-polyfill does it", () => {
+    const argument = 'typeof globalThis === "undefined" ? (typeof window !== "undefined" ? window : typeof self !== "undefined" ? self : this) : globalThis';
+    const members = (text: string): string[] => names(text, "lib/x.js").filter((one) => /^(XMLHttpRequest|fetch) /.test(one));
+    expect(members(`(function (root) { var X = root.XMLHttpRequest; new X(); }(${argument}));`)).toEqual(["XMLHttpRequest read"]);
+    expect(members(`!function (a, root) { root.fetch(a); }.call(this, 1, ${argument});`)).toEqual(["fetch call"]);
+    expect(members("((root) => { typeof root.fetch; })(window);")).toEqual(["fetch typeof"]);
+    // A spread hides the place of the later arguments, and a function with a name can call itself
+    expect(members("(function (root) { root.fetch(1); })(...list, window);")).toEqual([]);
+    expect(members("(function walk(root) { root.fetch(1); walk(root.next); })(window);")).toEqual([]);
+  });
+
+  it("follows an alias of an alias, a later assignment, a cast and the old text of the global object", () => {
+    const members = (text: string): string[] => names(text).filter((one) => one.startsWith("fetch "));
+    expect(members("const a = globalThis as any; const b = a; b.fetch(1);")).toEqual(["fetch call"]);
+    expect(members('let root; if (typeof window !== "undefined") root = window; else root = {}; root.fetch(1);')).toEqual(["fetch call"]);
+    expect(members('const root = typeof window !== "undefined" && window; root.fetch(1);')).toEqual(["fetch call"]);
+    expect(members('const root = globalThis ?? Function("return this")(); root.fetch(1);')).toEqual(["fetch call"]);
+    expect(members('const root = new Function("return this")(); root?.fetch(1);')).toEqual(["fetch call"]);
+    expect(members("let root = window; root ||= self; root.fetch(1);")).toEqual(["fetch call"]);
+  });
+
+  it("does not follow a name that can have a value that is not the global object", () => {
+    const members = (text: string): string[] => names(text).filter((one) => one.startsWith("fetch "));
+    expect(members("const target = options.target || window; target.fetch(1);")).toEqual([]);
+    expect(members("let root = window; root = other; root.fetch(1);")).toEqual([]);
+    expect(members("let root = window; [root] = list; root.fetch(1);")).toEqual([]);
+    expect(members("function f(root) { root.fetch(1); } f(window);")).toEqual([]);
+    expect(members("let root = window; { let root = {}; root.fetch(1); }")).toEqual([]);
+    expect(members("for (let root of list) { root.fetch(1); root = window; }")).toEqual([]);
+    expect(members("let a = b, b = a; a.fetch(1); let c; c.fetch(1);")).toEqual([]);
+    expect(members("import root from 'root'; root.fetch(1);")).toEqual([]);
+    expect(members("const window = {}; const root = window; root.fetch(1);")).toEqual([]);
+  });
+
   it("does not give a name that a parameter, a pattern or a catch clause binds", () => {
     const text = `
 function load(fetch: (u: string) => unknown) { return fetch("a"); }
