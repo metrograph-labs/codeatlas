@@ -4,6 +4,8 @@ export { CHURN_DAYS, churnLogArgs, churnOfLog, churnOfRepo, isShallow } from "./
 export type { FileChurn } from "./churn.ts";
 export { CLONE_ARGS, cloneUrl, clonePublic, isSafeName, listArgs, originOf, ownedRepos, ownerMap, ownerOfCheckout, ownerOfRemote, ownersOption, publicNames, repoNames } from "./clone.ts";
 export type { OwnedRepo } from "./clone.ts";
+export { ATLAS_SCOPE, GH_BACKOFF, GH_DOWNLOAD_TIMEOUT_MS, GH_DURATION_METRIC, GH_TIMEOUT_MS, GH_TRIES, GH_TRIES_METRIC, GhError, gh, ghCommand, ghFault } from "./gh.ts";
+export type { GhCall, GhFault, GhOptions } from "./gh.ts";
 export { LOGINS, OWNERS, sharedNames } from "./owners.ts";
 export type { Owner } from "./owners.ts";
 export { DEFAULT_IO, FIRST_DEPLOY_EXIT, PAGES_ARTIFACT, TREND_PATH, artifactArgs, lastRunArgs, previousTrend, trendUrls } from "./previous-trend.ts";

@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { gh } from "./gh.ts";
 import { LOGINS, sharedNames } from "./owners.ts";
 
 /** The arguments of `git clone` for a repository with no options: the history with no blobs, for the churn. */
@@ -30,9 +31,9 @@ export function repoNames(output: string): string[] {
 }
 
 /** This function gives the names of the public source repositories of `owner` that are not archived, through the GitHub CLI. */
-export function publicNames(owner: string): string[] {
+export async function publicNames(owner: string): Promise<string[]> {
   if (!isSafeName(owner)) throw new Error(`The owner "${owner}" is not a GitHub name.`);
-  return repoNames(execFileSync("gh", listArgs(owner), { encoding: "utf8" }));
+  return repoNames(await gh(listArgs(owner)));
 }
 
 /** A public repository of one owner. */
@@ -66,8 +67,9 @@ export function ownersOption(argv: readonly string[]): { readonly owners: readon
  * This function gives the public source repositories of each owner of `owners`, sorted by name. The catalog keys each
  * repository by its name. Thus a name that two owners have is an error that names the repository.
  */
-export function ownedRepos(owners: readonly string[], list: (owner: string) => readonly string[] = publicNames): OwnedRepo[] {
-  const repos = owners.flatMap((owner) => list(owner).map((name) => ({ owner, name })));
+export async function ownedRepos(owners: readonly string[], list: (owner: string) => readonly string[] | Promise<readonly string[]> = publicNames): Promise<OwnedRepo[]> {
+  const repos: OwnedRepo[] = [];
+  for (const owner of owners) for (const name of await list(owner)) repos.push({ owner, name });
   const shared = sharedNames(repos);
   if (shared.length > 0) {
     const places = repos.filter((repo) => shared.includes(repo.name.toLowerCase())).map((repo) => `${repo.owner}/${repo.name}`);
@@ -126,14 +128,14 @@ export function ownerOfCheckout(root: string): string | null {
  * did not clone. A repository of `options` gets those arguments of `git clone`. Each other repository gets
  * `CLONE_ARGS`. With `only`, the function clones only the repositories of that set.
  */
-export function clonePublic(
+export async function clonePublic(
   owners: readonly string[],
   into: string,
   log: (line: string) => void = console.error,
   options: Readonly<Record<string, readonly string[]>> = {},
   only?: ReadonlySet<string>,
-): { cloned: string[]; failed: string[] } {
-  const all = ownedRepos(owners);
+): Promise<{ cloned: string[]; failed: string[] }> {
+  const all = await ownedRepos(owners);
   const repos = only === undefined ? all : all.filter((repo) => only.has(repo.name));
   const of = owners.join(", ");
   log(only === undefined ? `${repos.length} public repositories of ${of}` : `${repos.length} of ${all.length} public repositories of ${of}`);

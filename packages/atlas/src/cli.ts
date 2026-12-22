@@ -42,7 +42,6 @@
  * The command drift writes the drift of each repository from the template, and the share of the current repositories.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
  */
-import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,6 +72,7 @@ import { addPoint, filterTrend, trendPoint } from "./trend.ts";
 import { querySet } from "./query-set.ts";
 import { factsMarkdown, factsSummary, gateVerdict, type GateVerdict } from "./summary.ts";
 import { clonePublic, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type OwnedRepo } from "./clone.ts";
+import { gh } from "./gh.ts";
 import { DEFAULT_IO, FIRST_DEPLOY_EXIT, previousTrend } from "./previous-trend.ts";
 import { changedRepos, DELAY_DAYS, delayStats, freshMarkdown, FRESHNESS_HOURS, indexedHeads, remoteHeads, staleRepos, type FreshReport } from "./fresh.ts";
 import { coverageGaps, coverageGapsMarkdown, coverageMarkdown, coverageOfRepo, coverageReport, ghArtifacts } from "./coverage.ts";
@@ -168,16 +168,16 @@ function ownersOrExit(argv: readonly string[]): readonly string[] | number {
  * This function lists the public repositories of each owner. When the list fails, or when two owners have one name,
  * it prints the error and gives undefined.
  */
-function listOwned(owners: readonly string[]): OwnedRepo[] | undefined {
+async function listOwned(owners: readonly string[]): Promise<OwnedRepo[] | undefined> {
   try {
-    return ownedRepos(owners);
+    return await ownedRepos(owners);
   } catch (error) {
     console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return undefined;
   }
 }
 
-function main(argv: readonly string[]): number | Promise<number> {
+async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
   if (command === "clone") {
     const owners = ownersOrExit(rest);
@@ -193,7 +193,7 @@ function main(argv: readonly string[]): number | Promise<number> {
     let failed: string[];
     try {
       // The template gets its history, so the drift reads the content of each pin
-      ({ failed } = clonePublic(owners, into, console.error, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only));
+      ({ failed } = await clonePublic(owners, into, console.error, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only));
     } catch (error) {
       console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
       return 1;
@@ -419,7 +419,7 @@ function catalog(argv: readonly string[]): number {
  * This function removes from the catalog `--db` each repository that is not a public source repository of an owner
  * at this time. A repository that becomes private thus leaves the catalog, and the artifacts of the next run do not have it.
  */
-function prune(argv: readonly string[]): number {
+async function prune(argv: readonly string[]): Promise<number> {
   const path = argv.includes("--db") ? argv[argv.indexOf("--db") + 1] : undefined;
   const owners = ownersOrExit(argv);
   if (typeof owners === "number") return owners;
@@ -427,7 +427,7 @@ function prune(argv: readonly string[]): number {
     console.error(USAGE);
     return 2;
   }
-  const repos = listOwned(owners);
+  const repos = await listOwned(owners);
   if (repos === undefined) return 1;
   const names = repos.map((repo) => repo.name);
   if (names.length === 0) {
@@ -577,7 +577,7 @@ async function trend(argv: readonly string[]): Promise<number> {
     console.error(owners !== undefined && "error" in owners ? owners.error : USAGE);
     return 2;
   }
-  const repos = owners === undefined ? undefined : listOwned(owners.owners);
+  const repos = owners === undefined ? undefined : await listOwned(owners.owners);
   if (owners !== undefined && repos === undefined) return 1;
   const keep = repos?.map((repo) => repo.name);
   const catalog = new Catalog(db);
@@ -682,7 +682,7 @@ async function fresh(argv: readonly string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const repos = listOwned(owners);
+  const repos = await listOwned(owners);
   if (repos === undefined) return 1;
   const ownerOf = ownerMap(repos);
   const heads = remoteHeads(repos);
@@ -692,11 +692,11 @@ async function fresh(argv: readonly string[]): Promise<number> {
     const q = catalog === undefined ? undefined : queryOf(catalog);
     const indexed = q === undefined ? new Map() : await indexedHeads(q);
     // The commit time of a head comes from the API only for the heads that the index does not have
-    const timeOf = (repo: string, sha: string): string | null => {
+    const timeOf = async (repo: string, sha: string): Promise<string | null> => {
       try {
         const owner = ownerOf.get(repo);
         if (owner === undefined) return null;
-        return execFileSync("gh", ["api", `repos/${owner}/${repo}/commits/${sha}`, "--jq", ".commit.committer.date"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+        return (await gh(["api", `repos/${owner}/${repo}/commits/${sha}`, "--jq", ".commit.committer.date"])).trim() || null;
       } catch {
         return null;
       }
@@ -706,7 +706,7 @@ async function fresh(argv: readonly string[]): Promise<number> {
       repos: repos.length,
       unread: heads.filter((h) => h.head === null).map((h) => h.repo),
       changed: changedRepos(heads, indexed),
-      stale: staleRepos(heads, indexed, now, timeOf),
+      stale: await staleRepos(heads, indexed, now, timeOf),
       delay: q === undefined ? { days: DELAY_DAYS, commits: 0, median: null, p95: null } : await delayStats(q, now),
     };
     const changedFile = option("--changed");
@@ -828,7 +828,7 @@ async function coverage(argv: readonly string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const repos = listOwned(owners);
+  const repos = await listOwned(owners);
   if (repos === undefined) return 1;
   const catalog = new Catalog(db);
   try {
@@ -838,7 +838,7 @@ async function coverage(argv: readonly string[]): Promise<number> {
     for (const s of snapshots) {
       try {
         const paths = new Set((pathsOf.all(s.id) as { path: string }[]).map((row) => row.path));
-        const run = coverageOfRepo(source, s.repo, s.commit, paths, join(dir, s.repo));
+        const run = await coverageOfRepo(source, s.repo, s.commit, paths, join(dir, s.repo));
         if (run !== undefined) catalog.putCoverage(s.id, run);
       } catch (error) {
         console.log(`::warning::The coverage of ${s.repo} did not read: ${String(error).split("\n")[0]}`);
