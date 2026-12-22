@@ -1,5 +1,7 @@
 export { buildAtlas, topicsOf, wordsOf, PURPOSES, TOPICS } from "./atlas.ts";
 export type { Atlas, AtlasOptions, CloneClass, Member, PurposeRow, RepoRow, SharedName } from "./atlas.ts";
+export { API_KINDS, apiKindOf, apiKinds, apiKindsMarkdown, ghFiles, kindsOfReport, shareOf, WRAP_FORMAT, wrapOf, WRAPS_REPO } from "./api-kinds.ts";
+export type { ApiFiles, ApiHome, ApiKind, ApiKindsReport, AreaKinds, KindCounts, KindTable, PackageKinds, Wrap } from "./api-kinds.ts";
 export { CHURN_DAYS, churnLogArgs, churnOfLog, churnOfRepo, isShallow } from "./churn.ts";
 export type { FileChurn } from "./churn.ts";
 export { CLONE_ARGS, cloneUrl, clonePublic, isSafeName, listArgs, originOf, ownedRepos, ownerMap, ownerOfCheckout, ownerOfRemote, ownersOption, publicNames, repoNames } from "./clone.ts";

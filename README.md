@@ -12,6 +12,7 @@ codeatlas finds the code that many repositories write again and again. It writes
 - **Facts (Layer 1a).** For each git blob, the scan gives the symbols, the imports, the exports, the call sites and the debt markers. It also gives three clone hashes of each function: exact, renamed and shape. It also gives the global names of each file, as `fetch`, each with its use: `new`, `call`, `typeof` or `read`. A member of `globalThis`, `window`, `self` or `global` is also a use of its name, so `const WS = globalThis.WebSocket` gives `WebSocket`. The key of the facts is the blob id, so a rescan with `--cache` parses only new blobs. [docs/SCHEMA.md](docs/SCHEMA.md) gives the schema.
 - **Formula skeletons.** For each arithmetic expression inside a function, the scan keeps its skeleton. Each operand is one token. The operators, the numbers and the members of `Math` stay. One skeleton with 3 or more arithmetic operators in two or more repositories is a lead for the owners, not a move. A stop list removes the generic forms, as a percent change.
 - **Dimensions.** The dimension catalog `DIMENSIONS` gives each attribute that the atlas measures: its definition, its extractor, its unit and its measured precision. The command `dimensions` gives the value of each dimension for each function and each file. A dimension counts only after a check of its precision. The package `precision` compares the values with ESLint, SonarJS, git and the TypeScript compiler. The hotspot is the cognitive complexity times the churn times the part with no test.
+- **API kinds.** The command `api-kinds` counts the public API of each home package by kind: functions, classes, interfaces, types and variables. The source is the committed API report of each package. The command gives the share of each kind and each area that has a procedure, from the manifests of the generated wraps.
 - **Catalog.** The command `catalog` writes the facts into one SQLite database, through `node:sqlite`. The workflow `Catalog` builds it each week over the public repositories, and keeps it as the cache of the next run.
 - **Topics.** The words of the names and the paths put each class into an area of the shared rigor libraries. The areas are generators, statistics, gates, test generation, chaos and load, and measures.
 
@@ -32,6 +33,7 @@ node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder> 
 node packages/atlas/src/cli.ts formulas --db catalog.sqlite --finds labels/finds-1.jsonl --verdicts labels/formulas-1.jsonl --markdown formulas.md
 node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --markdown facts.md [--cache <facts.jsonl>] [--files sources|published]
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
+node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kinds.md
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
