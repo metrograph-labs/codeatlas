@@ -379,10 +379,16 @@ The rule for `other`: if a draft puts more than 10% of the items of the task `pu
 
 No person labels the sample. Thus the reference of Layer 2 comes from facts and from three blind raters, and each figure against it is provisional.
 
-- A fact of Layer 1 settles a label first. For the home: the item has the renamed hash of an exported function of a home package, at another place. The item then has the area of that package. An item with copies in two areas gets no fact.
+- A label of a person settles an item first, when the command has the answers of a person (`--person`). Today it has none.
+- A fact of Layer 1 settles a label next. For the home: the item has the renamed hash of an exported function of a home package, at another place. The item then has the area of that package. An item with copies in two areas gets no fact.
 - Else the strict majority of the raters with a label of the item settles it, with two votes or more.
 - An item with no fact and no majority is unknown. It is not a hit or a miss.
 - The command `codeatlas reference` writes the reference (`referenceOf`) and the precision of each labeler against it (`precisionOf`).
+- It gives the precision and the recall of each category (`categoriesOf`), each with its count and its Wilson 95 % interval.
+- The precision of a category is the share of its labels that are right. The recall is the share of its items that the labeler finds.
+- A rater does not vote on its own figure (`precisionOfRater`). Its reference has the facts and the agreement of the other raters only.
+- That reference drops each item on which the other raters differ. Those items are the difficult ones, so the figure is still too high.
+- The command `codeatlas categories` gives the same table for a file whose lines have the two labels.
 - Each precision has the words "against the 3-rater majority, provisional" and a Wilson 95 % interval.
 - The file also gives the share of the hits and misses that a fact settles, and the share that the raters settle.
 - A move of code that a label proposes is a pull request to its home, and the owner of the home reviews it.

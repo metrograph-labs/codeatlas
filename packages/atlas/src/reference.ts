@@ -15,6 +15,12 @@ export const REFERENCE_VERSION: string = "reference/1";
 /** The words that go with each precision of the reference. The reference is models, so no figure is final. */
 export const REFERENCE_NOTE: string = "against the 3-rater majority, provisional";
 
+/** The words that go with a precision against the labels of a person. The other items keep the provisional reference. */
+export const PERSON_NOTE: string = "against the labels of a person, and a provisional majority of the raters for the other items";
+
+/** The words that go with the precision of a rater that is in the reference. Its own votes do not count for it. */
+export const OTHER_RATERS_NOTE: string = "against the facts and the agreement of the other raters, provisional";
+
 /** One label of one source: the subject, the task (`home` or `purpose`) and the label. */
 export interface RaterLabel {
   readonly subject: string;
@@ -83,7 +89,7 @@ export interface ReferenceLabel {
   readonly task: string;
   /** The label, or null when no fact settles it and the raters have no majority. */
   readonly label: string | null;
-  readonly by: "fact" | "raters" | "unknown";
+  readonly by: "person" | "fact" | "raters" | "unknown";
   /** The count of the raters that give `label`, and the count of the raters with a label of the item. */
   readonly votes: number;
   readonly raters: number;
@@ -93,6 +99,7 @@ export interface ReferenceLabel {
 export interface ReferenceTask {
   readonly task: string;
   readonly items: number;
+  readonly person: number;
   readonly fact: number;
   readonly raters: number;
   readonly unknown: number;
@@ -140,19 +147,21 @@ export function raterOfText(by: string, text: string): Rater {
 const key = (subject: string, task: string): string => `${subject}\u0000${task}`;
 
 /**
- * This function gives the reference of each item of each task of the sample. A fact settles a label first. Else
- * the label of a strict majority of the raters with a label of the item, and at least two, is the reference.
+ * This function gives the reference of each item of each task of the sample. A label of the person settles an item
+ * first, and then a fact. Else the label of a strict majority of the raters with a label of the item, and at least
+ * two, is the reference.
  */
-export function referenceOf(sample: SampleFile, raters: readonly Rater[], facts: readonly FactLabel[] = []): ReferenceFile {
+export function referenceOf(sample: SampleFile, raters: readonly Rater[], facts: readonly FactLabel[] = [], person?: Rater): ReferenceFile {
   const votes = new Map<string, string[]>();
   for (const rater of raters) {
     for (const label of rater.labels) votes.set(key(label.subject, label.task), [...(votes.get(key(label.subject, label.task)) ?? []), label.label]);
   }
+  const personOf = new Map((person?.labels ?? []).map((label) => [key(label.subject, label.task), label.label]));
   const factOf = new Map(facts.map((fact) => [key(fact.subject, fact.task), fact]));
   const labels: ReferenceLabel[] = [];
   const tasks: ReferenceTask[] = [];
   for (const plan of sample.tasks) {
-    const counts = { fact: 0, raters: 0, unknown: 0, factChecked: 0, factAgree: 0 };
+    const counts = { person: 0, fact: 0, raters: 0, unknown: 0, factChecked: 0, factAgree: 0 };
     for (const item of sample.items.slice(0, plan.n)) {
       const given = votes.get(key(item.subject, plan.task)) ?? [];
       const tally = new Map<string, number>();
@@ -160,12 +169,16 @@ export function referenceOf(sample: SampleFile, raters: readonly Rater[], facts:
       const [top, count] = [...tally].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0] ?? ["", 0];
       const majority = count >= 2 && 2 * count > given.length ? top : null;
       const fact = factOf.get(key(item.subject, plan.task));
-      if (fact !== undefined) {
+      if (fact !== undefined && majority !== null) {
+        counts.factChecked++;
+        if (majority === fact.label) counts.factAgree++;
+      }
+      const answer = personOf.get(key(item.subject, plan.task));
+      if (answer !== undefined) {
+        counts.person++;
+        labels.push({ subject: item.subject, task: plan.task, label: answer, by: "person", votes: tally.get(answer) ?? 0, raters: given.length });
+      } else if (fact !== undefined) {
         counts.fact++;
-        if (majority !== null) {
-          counts.factChecked++;
-          if (majority === fact.label) counts.factAgree++;
-        }
         labels.push({ subject: item.subject, task: plan.task, label: fact.label, by: "fact", votes: tally.get(fact.label) ?? 0, raters: given.length });
       } else if (majority !== null) {
         counts.raters++;
@@ -177,16 +190,56 @@ export function referenceOf(sample: SampleFile, raters: readonly Rater[], facts:
     }
     tasks.push({ task: plan.task, items: plan.n, ...counts });
   }
-  return { version: REFERENCE_VERSION, seed: sample.seed, note: REFERENCE_NOTE, raters: raters.map((rater) => rater.by), tasks, labels };
+  return { version: REFERENCE_VERSION, seed: sample.seed, note: personOf.size > 0 ? PERSON_NOTE : REFERENCE_NOTE, raters: raters.map((rater) => rater.by), tasks, labels };
 }
 
-/** The precision of one label of a labeler against the reference. */
+/**
+ * The precision and the recall of one category against the reference. The precision is `hits / (hits + misses)`: the
+ * share of the items with this label of the labeler that are right. The recall is `hits / (hits + missed)`: the share
+ * of the items with this label of the reference that the labeler finds.
+ */
 export interface LabelPrecision {
   readonly label: string;
   readonly hits: number;
   readonly misses: number;
+  /** The items with this label in the reference, to which the labeler gives a different label. */
+  readonly missed: number;
+  /** The Wilson interval of the precision. It is from 0 to 1 for a label that the labeler does not give. */
   readonly low: number;
   readonly high: number;
+  /** The Wilson interval of the recall. It is from 0 to 1 for a label that the reference does not have. */
+  readonly recallLow: number;
+  readonly recallHigh: number;
+}
+
+/** One item with its two labels: the label of the labeler and the label of the reference. */
+export interface LabelPair {
+  readonly given: string;
+  readonly truth: string;
+}
+
+/** This function gives the precision and the recall of each category of the pairs, the category with the most items first. */
+export function categoriesOf(pairs: readonly LabelPair[]): LabelPrecision[] {
+  const cells = new Map<string, { hits: number; misses: number; missed: number }>();
+  const cell = (label: string): { hits: number; misses: number; missed: number } => {
+    const known = cells.get(label) ?? { hits: 0, misses: 0, missed: 0 };
+    cells.set(label, known);
+    return known;
+  };
+  for (const { given, truth } of pairs) {
+    if (given === truth) cell(given).hits++;
+    else {
+      cell(given).misses++;
+      cell(truth).missed++;
+    }
+  }
+  return [...cells]
+    .map(([label, c]) => {
+      const precision = wilson(c.hits, c.hits + c.misses);
+      const recall = wilson(c.hits, c.hits + c.missed);
+      return { label, ...c, low: precision.low, high: precision.high, recallLow: recall.low, recallHigh: recall.high };
+    })
+    .sort((a, b) => b.hits + b.misses + b.missed - (a.hits + a.misses + a.missed) || (a.label < b.label ? -1 : 1));
 }
 
 /** The precision of a labeler for one task against the reference. */
@@ -202,9 +255,9 @@ export interface TaskPrecision {
   readonly precision: number | null;
   readonly low: number;
   readonly high: number;
-  /** The share of the hits and misses that a fact settles, and the share that the raters settle. */
-  readonly settled: { readonly fact: number; readonly raters: number };
-  /** The precision of each label that the labeler gives, the most items first. */
+  /** The share of the hits and misses that a person settles, that a fact settles, and that the raters settle. */
+  readonly settled: { readonly person: number; readonly fact: number; readonly raters: number };
+  /** The precision and the recall of each label that the labeler or the reference gives, the most items first. */
   readonly labels: readonly LabelPrecision[];
 }
 
@@ -219,13 +272,15 @@ export interface PrecisionFile {
 /**
  * This function gives the precision of a labeler against the reference, with a Wilson interval. A hit is an item
  * where the labeler gives the label of the reference. An unknown item of the reference does not count.
+ *
+ * A labeler that is a rater of the reference is in its own majority, so its figure is too high. Use `precisionOfRater`.
  */
-export function precisionOf(reference: ReferenceFile, labeler: Rater): PrecisionFile {
+export function precisionOf(reference: ReferenceFile, labeler: Rater, note: string = reference.note): PrecisionFile {
   const given = new Map(labeler.labels.map((label) => [key(label.subject, label.task), label.label]));
   const tasks = reference.tasks.map((task): TaskPrecision => {
     const rows = reference.labels.filter((row) => row.task === task.task);
-    let [hits, misses, unknown, missing, byFact] = [0, 0, 0, 0, 0];
-    const perLabel = new Map<string, { hits: number; misses: number }>();
+    let [unknown, missing, byFact, byPerson] = [0, 0, 0, 0];
+    const pairs: LabelPair[] = [];
     for (const row of rows) {
       const label = given.get(key(row.subject, row.task));
       if (label === undefined) {
@@ -236,20 +291,17 @@ export function precisionOf(reference: ReferenceFile, labeler: Rater): Precision
         unknown++;
         continue;
       }
-      const hit = label === row.label;
-      if (hit) hits++;
-      else misses++;
+      pairs.push({ given: label, truth: row.label });
       if (row.by === "fact") byFact++;
-      const cell = perLabel.get(label) ?? { hits: 0, misses: 0 };
-      if (hit) cell.hits++;
-      else cell.misses++;
-      perLabel.set(label, cell);
+      if (row.by === "person") byPerson++;
     }
-    const counted = hits + misses;
+    const counted = pairs.length;
+    const hits = pairs.filter((pair) => pair.given === pair.truth).length;
+    const misses = counted - hits;
     const interval = wilson(hits, counted);
     return {
       task: task.task,
-      note: REFERENCE_NOTE,
+      note,
       hits,
       misses,
       unknown,
@@ -257,16 +309,23 @@ export function precisionOf(reference: ReferenceFile, labeler: Rater): Precision
       precision: counted === 0 ? null : hits / counted,
       low: interval.low,
       high: interval.high,
-      settled: { fact: counted === 0 ? 0 : byFact / counted, raters: counted === 0 ? 0 : (counted - byFact) / counted },
-      labels: [...perLabel]
-        .map(([label, cell]) => ({ label, ...cell, ...pick(wilson(cell.hits, cell.hits + cell.misses)) }))
-        .sort((a, b) => b.hits + b.misses - (a.hits + a.misses) || (a.label < b.label ? -1 : 1)),
+      settled: counted === 0 ? { person: 0, fact: 0, raters: 0 } : { person: byPerson / counted, fact: byFact / counted, raters: (counted - byFact - byPerson) / counted },
+      labels: categoriesOf(pairs),
     };
   });
-  return { version: REFERENCE_VERSION, by: labeler.by, note: REFERENCE_NOTE, tasks };
+  return { version: REFERENCE_VERSION, by: labeler.by, note, tasks };
 }
 
-const pick = (interval: { readonly low: number; readonly high: number }): { low: number; high: number } => ({ low: interval.low, high: interval.high });
+/**
+ * This function gives the precision of the rater `by` against a reference without the votes of that rater. With three
+ * raters, an item then needs a person, a fact, or the agreement of the two others.
+ */
+export function precisionOfRater(sample: SampleFile, raters: readonly Rater[], by: string, facts: readonly FactLabel[] = [], person?: Rater): PrecisionFile {
+  const rater = raters.find((each) => each.by === by);
+  if (rater === undefined) throw new RangeError(`No rater has the name ${by}.`);
+  const others = referenceOf(sample, raters.filter((each) => each !== rater), facts, person);
+  return precisionOf(others, rater, others.note === PERSON_NOTE ? PERSON_NOTE : OTHER_RATERS_NOTE);
+}
 
 /** The area of each home package of the map of homes. */
 const AREA_OF_PACKAGE = new Map(HOMES.flatMap((home) => home.packages.map((name) => [name, home.area] as const)));
@@ -388,13 +447,25 @@ export async function packageCallsOf(q: CatalogQuery, places: readonly Place[]):
   return result;
 }
 
+/** This function writes the precision and the recall of each category as a Markdown table. The name of the first column is `task`. */
+export function categoryTable(task: string, labels: readonly LabelPrecision[]): string[] {
+  const share = (hits: number, others: number, low: number, high: number): string =>
+    hits + others === 0 ? "no item" : `${hits} of ${hits + others}: ${(hits / (hits + others)).toFixed(2)} [${low.toFixed(2)}, ${high.toFixed(2)}]`;
+  return [
+    `| Category of ${task} | Precision | Recall |`,
+    "| --- | --- | --- |",
+    ...labels.map((l) => `| \`${l.label}\` | ${share(l.hits, l.misses, l.low, l.high)} | ${share(l.hits, l.missed, l.recallLow, l.recallHigh)} |`),
+  ];
+}
+
 /** This function writes the reference and the precision of each labeler as Markdown. */
 export function referenceMarkdown(reference: ReferenceFile, precisions: readonly PrecisionFile[]): string {
   const pct = (x: number): string => `${(100 * x).toFixed(1)}%`;
   const lines = ["## The provisional reference of Layer 2", ""];
-  lines.push(`No person labels the sample. A fact of Layer 1 settles a label first. Else the majority of the raters (${reference.raters.join(", ")}) settles it. An item with no majority is unknown.`);
-  lines.push("", "| Task | Items | By a fact | By the raters | Unknown |", "| --- | ---: | ---: | ---: | ---: |");
-  for (const t of reference.tasks) lines.push(`| ${t.task} | ${t.items} | ${t.fact} | ${t.raters} | ${t.unknown} |`);
+  const person = reference.tasks.some((task) => task.person > 0);
+  lines.push(`${person ? "A label of a person settles an item first." : "No person labels the sample."} A fact of Layer 1 settles a label ${person ? "next" : "first"}. Else the majority of the raters (${reference.raters.join(", ")}) settles it. An item with no majority is unknown.`);
+  lines.push("", "| Task | Items | By a person | By a fact | By the raters | Unknown |", "| --- | ---: | ---: | ---: | ---: | ---: |");
+  for (const t of reference.tasks) lines.push(`| ${t.task} | ${t.items} | ${t.person} | ${t.fact} | ${t.raters} | ${t.unknown} |`);
   lines.push("");
   for (const file of precisions) {
     lines.push(`### Precision of ${file.by}`, "", `Each figure is ${file.note}, with the Wilson 95 % interval.`, "");
@@ -403,6 +474,7 @@ export function referenceMarkdown(reference: ReferenceFile, precisions: readonly
       const value = t.precision === null ? "not known" : pct(t.precision);
       lines.push(`| ${t.task} | ${value} | ${pct(t.low)} to ${pct(t.high)} | ${t.hits} | ${t.misses} | ${t.unknown} | ${pct(t.settled.fact)} |`);
     }
+    for (const t of file.tasks) if (t.labels.length > 0) lines.push("", ...categoryTable(t.task, t.labels));
     lines.push("");
   }
   return `${lines.join("\n")}\n`;

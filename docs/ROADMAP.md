@@ -28,7 +28,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
 | CA23 | later: first entry 11-30 | P2 | The automation ledger: each month, the judgment task with the most volume goes into the parser |
-| CA12 | later: an owner sample of 50 gives a home precision of 0.28, a human sample is next | P1 | A hand-labeled sample, for the precision and recall of each judgment category |
+| CA12 | in progress: the commands `reference` and `categories` give the precision and the recall of each category. An owner sample of 50 gives a home precision of 0.28. The 97 labels of a person are next | P1 | A hand-labeled sample, for the precision and recall of each judgment category |
 
 ## Done
 

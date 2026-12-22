@@ -8,7 +8,8 @@
  * - `codeatlas facts [--out facts.jsonl] [--markdown facts.md] [--cache <facts.jsonl>] [--files sources|published] [--repos-dir <folder>] [<name>=<path> ...]`
  * - `codeatlas sample --db <catalog.sqlite> --out <sample.json>`
  * - `codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>`
- * - `codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]`
+ * - `codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]`
+ * - `codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]`
  * - `codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>`
  * - `codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>`
  * - `codeatlas previous-trend (--owner <owners> | --owners) --repo <name> --out <trend.json> [--workflow pages.yml]`
@@ -32,6 +33,7 @@
  *
  * The command sample draws the seeded sample of functions of `SAMPLE_PLAN` from a catalog, for the labels of Layer 2.
  * The command agreement compares two drafts of labels of the sample, and writes the kappa, the confusion and the audit.
+ * The command categories reads a file whose lines have two labels, and writes the precision and the recall of each category.
  * The command verdict compares the answers of the person with the audit, and writes the verdict and the labels of the truth.
  *
  * The command trend adds the point of a catalog to the trend file of the last build.
@@ -69,7 +71,7 @@ import {
 import { queryOf } from "./query.ts";
 import { agreementOf, type AgreementFile, type DraftLabel } from "./agreement.ts";
 import { verdictOf, type PersonAnswer } from "./verdict.ts";
-import { homeFacts, precisionOf, raterOfText, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
+import { categoriesOf, categoryTable, homeFacts, precisionOf, precisionOfRater, raterOfText, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
 import { populationOf, sampleFile, SAMPLE_PLAN, type SampleFile } from "./sample.ts";
 import { Catalog, readOnlyCatalog } from "./store.ts";
 import { addPoint, filterTrend, trendPoint } from "./trend.ts";
@@ -139,8 +141,9 @@ const USAGE = `Usage:
   codeatlas catalog [--out catalog.sqlite] [--markdown catalog.md] [--repos-dir <folder>] [<name>=<path> ...]
   codeatlas sample --db <catalog.sqlite> --out <sample.json>
   codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>
+  codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]
   codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>
-  codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]
+  codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]
   codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>
   codeatlas previous-trend (--owner <owners> | --owners) --repo <name> --out <trend.json> [--workflow pages.yml]
   codeatlas queries --db <catalog.sqlite> --out <queries.json>
@@ -217,6 +220,7 @@ async function main(argv: readonly string[]): Promise<number> {
   if (command === "agreement") return agreement(rest);
   if (command === "verdict") return verdict(rest);
   if (command === "reference") return reference(rest);
+  if (command === "categories") return categories(rest);
   if (command === "trend") return trend(rest);
   if (command === "drift") return drift(rest);
   if (command === "breaks") return breaks(rest);
@@ -532,7 +536,8 @@ function verdict(argv: readonly string[]): number {
 
 /**
  * This function writes the provisional reference of the sample `--sample` from the raters `--rater`, and the home
- * facts of the catalog `--db`. Each `--labeler` gets its precision against the reference.
+ * facts of the catalog `--db`. The answers `--person` settle an item before a fact. Each `--labeler` gets its precision
+ * and its recall for each category. A labeler with the name of a rater gets a reference without its own votes.
  */
 async function reference(argv: readonly string[]): Promise<number> {
   const arg = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -544,7 +549,8 @@ async function reference(argv: readonly string[]): Promise<number> {
   };
   const raters = all("--rater").map(named);
   const labelers = all("--labeler").map(named);
-  if (samplePath === undefined || out === undefined || raters.length < 3 || [...raters, ...labelers].includes(undefined)) {
+  const persons = all("--person").map(named);
+  if (samplePath === undefined || out === undefined || raters.length < 3 || persons.length > 1 || [...raters, ...labelers, ...persons].includes(undefined)) {
     console.error(USAGE);
     return 2;
   }
@@ -558,18 +564,50 @@ async function reference(argv: readonly string[]): Promise<number> {
       catalog.close();
     }
   }
-  const file = referenceOf(sample, raters.filter((r) => r !== undefined), facts);
-  const precisions = labelers.filter((r) => r !== undefined).map((labeler) => precisionOf(file, labeler));
+  const known = raters.filter((r) => r !== undefined);
+  const file = referenceOf(sample, known, facts, persons[0]);
+  // A rater does not vote on its own figure
+  const precisions = labelers
+    .filter((r) => r !== undefined)
+    .map((labeler) => (known.some((r) => r.by === labeler.by) ? precisionOfRater(sample, known, labeler.by, facts, persons[0]) : precisionOf(file, labeler)));
   writeFileSync(out, `${JSON.stringify({ reference: file, facts, precisions }, null, 1)}
 `);
   if (markdown !== undefined) writeFileSync(markdown, referenceMarkdown(file, precisions));
-  for (const t of file.tasks) console.error(`reference: ${t.task} ${t.items} items, ${t.fact} by a fact (${t.factAgree} of ${t.factChecked} confirmed by the raters), ${t.raters} by the raters, ${t.unknown} unknown`);
+  for (const t of file.tasks) console.error(`reference: ${t.task} ${t.items} items, ${t.person} by a person, ${t.fact} by a fact (${t.factAgree} of ${t.factChecked} confirmed by the raters), ${t.raters} by the raters, ${t.unknown} unknown`);
   for (const p of precisions) {
     for (const t of p.tasks) {
       const value = t.precision === null ? "not known" : t.precision.toFixed(3);
       console.error(`precision: ${p.by} ${t.task} ${value} [${t.low.toFixed(3)}, ${t.high.toFixed(3)}] ${p.note}, ${t.hits} hits, ${t.misses} misses, ${t.unknown} unknown`);
     }
   }
+  return 0;
+}
+
+/**
+ * This function reads the lines of `--labels`. The field `--given` has the label of a labeler, and the field `--truth`
+ * has the label that is right. It writes the precision and the recall of each category as Markdown.
+ */
+function categories(argv: readonly string[]): number {
+  const arg = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const [path, given, truth, markdown] = [arg("--labels"), arg("--given"), arg("--truth"), arg("--markdown")];
+  if (path === undefined || given === undefined || truth === undefined) {
+    console.error(USAGE);
+    return 2;
+  }
+  const rows = readFileSync(path, "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const pairs = rows.flatMap((row) => (typeof row[given] === "string" && typeof row[truth] === "string" ? [{ given: row[given], truth: row[truth] }] : []));
+  // A file with no pair is not a precision of 0: the name of a field is wrong
+  if (pairs.length === 0) {
+    console.error(`categories: no line of ${path} has the fields ${given} and ${truth}`);
+    return 1;
+  }
+  const text = `${categoryTable(truth, categoriesOf(pairs)).join("\n")}\n`;
+  if (markdown === undefined) console.log(text);
+  else writeFileSync(markdown, text);
+  console.error(`categories: ${pairs.length} items, ${rows.length - pairs.length} lines with no pair`);
   return 0;
 }
 
