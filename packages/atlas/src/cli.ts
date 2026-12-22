@@ -15,6 +15,7 @@
  * - `codeatlas drift --db <catalog.sqlite> [--out drift.json] [--markdown drift.md] [--gate]`
  * - `codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]`
  * - `codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]`
+ * - `codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]`
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
@@ -41,6 +42,7 @@
  * The command queries writes the answers of the query set of a catalog as JSON, for the site.
  * The command coverage reads the coverage artifacts of the CI of each repository into the catalog, and writes the report.
  * The command api-kinds counts the public API of each home package by kind, with the share that a procedure reaches.
+ * The command size counts the repositories of the owners and the bytes of their languages, from the GitHub API.
  * The command drift writes the drift of each repository from the template, and the share of the current repositories.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
  */
@@ -76,6 +78,7 @@ import { factsMarkdown, factsSummary, gateVerdict, type GateVerdict } from "./su
 import { clonePublic, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type OwnedRepo } from "./clone.ts";
 import { apiKinds, apiKindsMarkdown, ghFiles, type ApiKindsReport } from "./api-kinds.ts";
 import { gh } from "./gh.ts";
+import { corpusSizeMarkdown, readCorpusSize, type CorpusSize } from "./size.ts";
 import { DEFAULT_IO, FIRST_DEPLOY_EXIT, previousTrend } from "./previous-trend.ts";
 import { changedRepos, DELAY_DAYS, delayStats, freshMarkdown, FRESHNESS_HOURS, indexedHeads, remoteHeads, staleRepos, type FreshReport } from "./fresh.ts";
 import { coverageGaps, coverageGapsMarkdown, coverageMarkdown, coverageOfRepo, coverageReport, ghArtifacts } from "./coverage.ts";
@@ -149,6 +152,7 @@ const USAGE = `Usage:
   codeatlas formulas --db <catalog.sqlite> --finds <finds.jsonl> [--verdicts <verdicts.jsonl>] [--out formulas.json] [--markdown formulas.md] [--top 30]
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
+  codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
@@ -218,6 +222,7 @@ async function main(argv: readonly string[]): Promise<number> {
   if (command === "breaks") return breaks(rest);
   if (command === "coverage") return coverage(rest);
   if (command === "prune") return prune(rest);
+  if (command === "size") return size(rest);
   if (command === "api-kinds") return apiKindsCommand(rest);
   if (command === "planned") return planned(rest);
   if (command === "formulas") return formulas(rest);
@@ -883,6 +888,26 @@ async function apiKindsCommand(argv: readonly string[]): Promise<number> {
   const functions = result.totals.function;
   console.error(`api-kinds: ${result.packages.length} of ${result.homes} home packages, ${functions?.names ?? 0} functions, ${functions?.reached ?? 0} with a procedure, ${result.noRead.length} not read`);
   return result.packages.length === 0 ? 1 : 0;
+}
+
+/** This function writes the count and the bytes of the repositories of the owners. */
+async function size(argv: readonly string[]): Promise<number> {
+  const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const owners = ownersOrExit(argv);
+  if (typeof owners === "number") return owners;
+  let result: CorpusSize;
+  try {
+    result = await readCorpusSize(owners, new Date().toISOString());
+  } catch (error) {
+    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    return 1;
+  }
+  const out = option("--out");
+  const markdown = option("--markdown");
+  if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
+  if (markdown !== undefined) writeFileSync(markdown, corpusSizeMarkdown(result));
+  console.error(`size: ${result.publicActive.repos} public repositories in use, ${result.publicActive.bytes} bytes, ${result.privateActive === null ? "no read of private repositories" : `${result.privateActive.repos} private`}`);
+  return 0;
 }
 
 /**

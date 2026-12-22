@@ -29,6 +29,8 @@ export {
   type RemoteHead,
   type BehindRepo,
 } from "./fresh.ts";
+export { corpusSize, corpusSizeMarkdown, readCorpusSize, SIZE_QUERY, sizeArgs, sizesOf } from "./size.ts";
+export type { CorpusSize, GroupSize, RepoSize } from "./size.ts";
 export { atlasMarkdown } from "./report.ts";
 export { commitTimeOf, gitFiles, hasGeneratedHeader, headerOf, headOf, isChosen, isFileChoice, isSource, lineOf, lineStarts, linguistGenerated, maxBytesOf, packageOf, scanRepo, scanSource, FILE_CHOICES, GENERATED, GENERATED_HEADER, HEADER_BYTES, MAX_BYTES, PUBLISHED_MAX_BYTES, SKIP, SOURCE, TEST } from "./scan.ts";
 export type { Export, FileChoice, FileScan, RepoScan, Unit } from "./scan.ts";
