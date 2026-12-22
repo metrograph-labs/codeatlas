@@ -20,7 +20,7 @@
  * - `codeatlas pulls --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]`
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
- * - `codeatlas issues --db <catalog.sqlite> --repo <owner>/<name> [--limit 1] [--apply]`
+ * - `codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]`
  * - `codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
@@ -55,7 +55,7 @@
  * The command ratchet compares the functions of a change with the merge base. Its exit code is 1 for a broken rule, and 2
  * when it has no read. The default base is the commit before the change (`ratchet-base.ts`). With `--warn`, a broken rule gives a warning and the exit code 0.
  * The command issues prints the steps that bring the issues of a repository in step with its findings. Only with
- * `--apply` does it write on GitHub.
+ * `--apply` does it write on GitHub. With `--root`, it scans a checkout and needs no catalog.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
  */
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -97,7 +97,7 @@ import { coverageGaps, coverageGapsMarkdown, coverageMarkdown, coverageOfRepo, c
 import { buildCorpus, corpusMarkdown, corpusOfRepo } from "./corpus.ts";
 import { atlasMarkdown } from "./report.ts";
 import { mcpCommand, toolCommand } from "./tools-cli.ts";
-import { applyIssues, findingPrecision, findingsOfRepo, issuesOf, NEW_ISSUES_LIMIT, planIssues } from "./issues.ts";
+import { issuesCommand } from "./issues-cli.ts";
 import { notes, printer } from "./print.ts";
 import { fanOutMarkdown, fanOutPlan, type PaidJudgment } from "./fan-out.ts";
 import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from "./ratchet.ts";
@@ -176,7 +176,7 @@ const USAGE = `Usage:
   codeatlas pulls --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
-  codeatlas issues --db <catalog.sqlite> --repo <owner>/<name> [--limit 1] [--apply]
+  codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
   codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
@@ -238,7 +238,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["dimensions", dimensions],
   ["fresh", fresh],
   ["ratchet", ratchetCommand],
-  ["issues", issues],
+  ["issues", issuesCommand],
   ["queries", queries],
   ["mcp", mcpCommand],
   ["tool", toolCommand],
@@ -1011,35 +1011,6 @@ async function ratchetCommand(argv: readonly string[]): Promise<number> {
   notes.line(`ratchet: ${result.verdict}, ${result.functions} functions in ${result.files} changed files since ${result.base.slice(0, 10)}, ${result.added.length} new over a limit`);
   if (result.verdict === "no-read") return 2;
   return result.verdict === "fail" && !warn ? 1 : 0;
-}
-
-/** This function plans the issues of the findings of one repository. It writes on GitHub only with `--apply`. */
-async function issues(argv: readonly string[]): Promise<number> {
-  const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-  const db = option("--db");
-  const [owner = "", repo = "", ...more] = (option("--repo") ?? "").split("/");
-  const limit = Number(option("--limit") ?? NEW_ISSUES_LIMIT);
-  if (db === undefined || !isSafeName(owner) || !isSafeName(repo) || more.length > 0 || !Number.isInteger(limit) || limit < 0) {
-    notes.line(USAGE);
-    return 2;
-  }
-  const slug = `${owner}/${repo}`;
-  const catalog = readOnlyCatalog(db);
-  try {
-    const read = await findingsOfRepo(queryOf(catalog), repo, owner);
-    if (read === null) throw new Error(`The catalog has no snapshot of ${repo}. No issue changes.`);
-    const current = await issuesOf(slug);
-    const plan = planIssues(read.findings, current, read.place, limit);
-    const apply = argv.includes("--apply");
-    if (apply) await applyIssues(slug, plan.steps);
-    printer.json({ repo: slug, commit: read.place.commit, applied: apply, findings: read.findings.length, ...plan, precision: findingPrecision(current) });
-    return 0;
-  } catch (error) {
-    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
-    return 1;
-  } finally {
-    catalog.close();
-  }
 }
 
 /**

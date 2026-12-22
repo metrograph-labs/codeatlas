@@ -164,7 +164,9 @@ export type { DriftState, PinAgeOptions, PinAges, PinDrift, PinFreshness, PinLag
 export { CONVENTIONS_VERSION, INSTALL_RULES, conventionsBreaks, conventionsCheckOfRepo, conventionsMarkdown } from "./conventions.ts";
 export type { ConventionsBreak, ConventionsBreaks, ConventionsCheck, ConventionsRule, RuleBreaks, RuleStatus } from "./conventions.ts";
 export { ISSUE_LABEL, ISSUE_STEPS_METRIC, ISSUE_VERDICTS, ISSUES_READ_LIMIT, NEW_ISSUES_LIMIT, applyIssues, complexFindings, findingPrecision, findingsOfRepo, issueBody, issuesOf, markOfBody, planIssues, stepCalls, verdictLabel, verdictOfLabels } from "./issues.ts";
-export type { AtlasIssue, Finding, FindingPlace, FindingPrecision, IssuePlan, IssueStep, IssueVerdict } from "./issues.ts";
+export type { AtlasIssue, Finding, FindingPlace, FindingPrecision, FindingsRead, IssuePlan, IssueStep, IssueVerdict } from "./issues.ts";
+export { issuesMarkdown, scanFindings } from "./issues-cli.ts";
+export type { IssuesResult } from "./issues-cli.ts";
 export { CI_BASE_VARIABLE, defaultBase } from "./ratchet-base.ts";
 export type { GitCall } from "./ratchet-base.ts";
 export { RATCHET_CHECKS_METRIC, RATCHET_DIMENSIONS, RATCHET_DURATION_METRIC, RATCHET_LIMITS, RATCHET_VERSION, allowancesOf, blobsOf, changedFilesOf, compareRatchet, earlierForms, functionsOfSource, ratchet, ratchetAnnotations, ratchetMarkdown, ratchetVerdict } from "./ratchet.ts";

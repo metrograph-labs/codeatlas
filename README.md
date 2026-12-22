@@ -40,7 +40,7 @@ node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --ma
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
 node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kinds.md
-node packages/atlas/src/cli.ts issues --db catalog.sqlite --repo <owner>/<name> [--limit 1] [--apply]
+node packages/atlas/src/cli.ts issues (--db catalog.sqlite | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
 node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
@@ -74,6 +74,37 @@ The command `issues` prints the steps that bring the issues of a repository in s
 - An issue that a person closed stays closed. An issue with no mark of the atlas does not change.
 - The output has the precision of each kind of finding: the verdicts fix and fine count as right.
 - With no snapshot of the repository in the catalog, the command stops, and no issue closes.
+- An issue of a file that did not parse stays open, because no read is not a fix.
+
+With `--root`, the command scans one clean checkout and needs no catalog. Thus a repository keeps its own issues in step in its own CI. It uses its own token, and no personal token. The action `metrograph-labs/codeatlas/.github/actions/findings` does this. Without `apply: "true"`, it only shows the steps in the summary of the job. With it, the step stops on each branch that is not the default branch.
+
+```yaml
+name: Findings
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions: {}
+concurrency: findings
+jobs:
+  findings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@<commit>
+        with:
+          persist-credentials: false
+      - uses: mark1russell7/template/.github/actions/setup-pnpm@<commit>
+      - uses: actions/setup-node@<commit>
+        with:
+          node-version: "26"
+      - uses: metrograph-labs/codeatlas/.github/actions/findings@<commit>
+        with:
+          apply: "true"
+```
 
 ## The ratchet of the functions
 

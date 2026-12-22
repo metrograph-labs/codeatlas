@@ -44,7 +44,8 @@ runs:
         MODE: ${{ inputs.mode }}
         COVERAGE: ${{ inputs.coverage }}
       run: |
-        set -uo pipefail
+        # The shell of an action stops at the first error. The summary comes after a fail too
+        set +e -uo pipefail
         case "$MODE" in
           fail) set -- ;;
           warn) set -- --warn ;;

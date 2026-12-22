@@ -18,7 +18,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
-| CA22 | in progress: the command `issues` plans the steps, and it writes on GitHub only with `--apply`. The tool `atlas.findings` gives the findings. The first kind is the complex function. The first issue in a repository is next | P1 | Findings as issues: one issue for each finding, with a stable key, an update, a close and an owner verdict |
+| CA22 | in progress: the command `issues` plans the steps, and it writes on GitHub only with `--apply`. The tool `atlas.findings` gives the findings. The first kind is the complex function. With the action `findings`, a repository keeps its own issues in step in its own CI, with no catalog and no personal token. The first repository that uses the action is next | P1 | Findings as issues: one issue for each finding, with a stable key, an update, a close and an owner verdict |
 | CA26 | done 2026-12-22: 339 of 339 functions agree with a probe in the source (lower bound 0.99). A function whose file changed after the CI run has no value | P2 | The coverage passes a precision check: the tests of a sample run again with coverage, and the hits agree with the report |
 | CA30 | next | P2 | The pin drift passes a precision check: git alone gives the oldest missing change of a sample of pins, and the days agree |
 | CA27 | done 2026-12-22: the hotspot counts, because its three parts count. The ratchet refuses a hotspot that gets more complex, when it gets the coverage report of the base | P2 | The hotspot counts when its three parts count, and the ratchet uses it |

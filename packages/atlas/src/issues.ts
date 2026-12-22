@@ -67,6 +67,15 @@ export interface IssuePlan {
   readonly steps: readonly IssueStep[];
   /** The findings with no issue that the limit of new issues leaves out. */
   readonly waiting: number;
+  /** The open issues of a file that did not parse. They stay as they are, because no read is not a fix. */
+  readonly noRead: readonly number[];
+}
+
+/** The findings of one repository with their place, and the files that the parser did not read. */
+export interface FindingsRead {
+  readonly place: FindingPlace;
+  readonly findings: readonly Finding[];
+  readonly unread: readonly string[];
 }
 
 /** The place of the findings: the repository and the commit that the catalog read. */
@@ -171,11 +180,13 @@ function stepOf(issue: AtlasIssue, mark: Mark, finding: Finding | undefined, pla
 /**
  * This function gives the steps that bring the issues of a repository in step with its findings. `findings` are all the
  * findings of the repository, the most important first. An issue with no mark is not an issue of the atlas, so it stays.
+ * An issue of a file in `unread` has no finding to compare, so it does not close.
  */
-export function planIssues(findings: readonly Finding[], issues: readonly AtlasIssue[], place: FindingPlace, limit: number = NEW_ISSUES_LIMIT): IssuePlan {
+export function planIssues(findings: readonly Finding[], issues: readonly AtlasIssue[], place: FindingPlace, limit: number = NEW_ISSUES_LIMIT, unread: readonly string[] = []): IssuePlan {
   const byKey = new Map(findings.map((finding) => [finding.key, finding]));
   const first = new Map<string, number>();
   const steps: IssueStep[] = [];
+  const noRead: number[] = [];
   for (const issue of [...issues].sort((a, b) => a.number - b.number)) {
     const mark = markOfBody(issue.body);
     if (mark === undefined) continue;
@@ -187,11 +198,12 @@ export function planIssues(findings: readonly Finding[], issues: readonly AtlasI
     }
     first.set(mark.key, issue.number);
     const step = stepOf(issue, mark, byKey.get(mark.key), place);
-    if (step !== undefined) steps.push(step);
+    if (step?.kind === "close" && step.reason === "completed" && unread.some((path) => mark.key.startsWith(`complex-function:${path}#`))) noRead.push(issue.number);
+    else if (step !== undefined) steps.push(step);
   }
   const fresh = findings.filter((finding) => !first.has(finding.key));
   for (const finding of fresh.slice(0, limit)) steps.push({ kind: "create", key: finding.key, title: finding.title, body: issueBody(finding, place) });
-  return { steps, waiting: Math.max(0, fresh.length - limit) };
+  return { steps, waiting: Math.max(0, fresh.length - limit), noRead };
 }
 
 /** The verdicts of one kind of finding. `low` is the lower end of the Wilson interval of the precision. */
@@ -255,18 +267,26 @@ const LABELS: readonly (readonly [name: string, color: string, description: stri
   [verdictLabel("wrong"), "d93f0b", "The finding is not a problem"],
 ];
 
-/** This function does the steps on GitHub, one after the other. With a new issue, it first makes the labels. */
-export async function applyIssues(slug: string, steps: readonly IssueStep[], call: GhCall = gh): Promise<void> {
+/**
+ * This function does the steps on GitHub, one after the other, and gives the address of each new issue. With a new
+ * issue, it first makes the labels.
+ */
+export async function applyIssues(slug: string, steps: readonly IssueStep[], call: GhCall = gh): Promise<string[]> {
   const counter = metrics.getMeter(ATLAS_SCOPE).createCounter(ISSUE_STEPS_METRIC, { unit: "{step}", description: "The steps on the issues of the findings." });
-  await trace.getTracer(ATLAS_SCOPE).startActiveSpan("codeatlas.issues.apply", { attributes: { "codeatlas.issues.steps": steps.length } }, async (span) => {
+  return await trace.getTracer(ATLAS_SCOPE).startActiveSpan("codeatlas.issues.apply", { attributes: { "codeatlas.issues.steps": steps.length } }, async (span) => {
     try {
       if (steps.some((step) => step.kind === "create")) {
         for (const [name, color, description] of LABELS) await call(["label", "create", name, "--repo", slug, "--color", color, "--description", description, "--force"]);
       }
+      const created: string[] = [];
       for (const step of steps) {
-        for (const args of stepCalls(slug, step)) await call(args);
+        for (const args of stepCalls(slug, step)) {
+          const output = await call(args);
+          if (step.kind === "create") created.push(output.trim());
+        }
         counter.add(1, { "codeatlas.issues.step": step.kind });
       }
+      return created;
     } catch (error) {
       span.setAttribute("error.type", error instanceof Error ? error.name : "_OTHER");
       span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : String(error) });
@@ -278,10 +298,11 @@ export async function applyIssues(slug: string, steps: readonly IssueStep[], cal
 }
 
 /** The findings of one repository of the catalog with their place, or null when the catalog has no read of it. */
-export async function findingsOfRepo(q: CatalogQuery, repo: string, owner: string): Promise<{ readonly place: FindingPlace; readonly findings: readonly Finding[] } | null> {
+export async function findingsOfRepo(q: CatalogQuery, repo: string, owner: string): Promise<FindingsRead | null> {
   const snapshot = await q.selectFrom("current_snapshot").select("commit").where("repo", "=", repo).executeTakeFirst();
   const commit = snapshot?.commit ?? null;
   // With no snapshot, no finding is there. That is no read, and not a fix, so the issues must not close
   if (commit === null) return null;
-  return { place: { owner, repo, commit }, findings: complexFindings(await codeIndex(q), repo) };
+  const unread = await q.selectFrom("current_file as f").innerJoin("blob as b", "b.key", "f.blob").select("f.path as path").where("f.repo", "=", repo).where("b.parse_error", "is not", null).orderBy("f.path").execute();
+  return { place: { owner, repo, commit }, findings: complexFindings(await codeIndex(q), repo), unread: unread.map((file) => file.path) };
 }

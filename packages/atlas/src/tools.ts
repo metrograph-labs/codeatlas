@@ -326,12 +326,14 @@ interface FindingsOutputValue {
   place: FindingPlace | null;
   findings: Finding[];
   more: number;
+  unread: string[];
 }
 
 const FindingsOutput: z.ZodType<FindingsOutputValue> = z.object({
   place: z.object({ owner: z.string(), repo: z.string(), commit: z.string() }).nullable().describe("It is null when the catalog has no read of the repository"),
   findings: z.array(z.object({ key: z.string(), kind: z.string(), title: z.string(), path: z.string(), line: z.number(), endLine: z.number(), value: z.number(), limit: z.number() })),
   more: z.number().describe("The findings that the limit leaves out"),
+  unread: z.array(z.string()).describe("The files that the parser did not read. Their findings are not known"),
 });
 
 const RatchetInput = z.object({
@@ -461,7 +463,7 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
         const read = await findingsOfRepo(q, input.repo, input.owner);
         const limit = input.limit ?? 20;
         const findings = read?.findings ?? [];
-        return { place: read?.place ?? null, findings: findings.slice(0, limit), more: Math.max(0, findings.length - limit) };
+        return { place: read?.place ?? null, findings: findings.slice(0, limit), more: Math.max(0, findings.length - limit), unread: [...(read?.unread ?? [])] };
       })
       .build(),
     createProcedure()

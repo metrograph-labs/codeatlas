@@ -73,7 +73,7 @@ describe("planIssues", () => {
       const plan = planIssues([finding("f")], [refused], place);
       expect(plan.steps).toMatchObject([{ kind: "close", reason: "not planned" }]);
       const closed = after([refused], plan.steps);
-      expect(planIssues([finding("f", 60)], closed, place)).toEqual({ steps: [], waiting: 0 });
+      expect(planIssues([finding("f", 60)], closed, place)).toEqual({ steps: [], waiting: 0, noRead: [] });
       // The finding goes and comes back: the verdict still holds
       expect(planIssues([finding("f")], [{ ...refused, open: false, body: after([issue(1, finding("f"))], planIssues([], [issue(1, finding("f"))], place).steps)[0]!.body }], place).steps).toEqual([]);
     }
@@ -117,6 +117,14 @@ describe("the text of an issue", () => {
   });
 });
 
+describe("a file with no read", () => {
+  it("keeps its open issues, and a verdict still closes one", () => {
+    const issues = [issue(1, finding("f")), issue(2, finding("g"), { labels: [ISSUE_LABEL, "atlas:wrong"] })];
+    expect(planIssues([], issues, place, 1, ["src/a.ts"])).toMatchObject({ steps: [{ kind: "close", number: 2, reason: "not planned" }], noRead: [1] });
+    expect(planIssues([], issues, place, 1, ["src/a"])).toMatchObject({ steps: [{ number: 1 }, { number: 2 }], noRead: [] });
+  });
+});
+
 describe("the verdicts", () => {
   it("give the precision of each kind, and two verdicts on one issue give none", () => {
     expect(verdictOfLabels(["atlas:fix", "atlas:wrong"])).toBeUndefined();
@@ -154,7 +162,8 @@ describe("the calls of GitHub", () => {
     const capture = captureTelemetry();
     capture.register();
     try {
-      await applyIssues("o/r", planIssues([finding("f")], [issue(9, finding("g"))], place).steps, async (args) => (calls.push(args.slice(0, 2).join(" ")), ""));
+      const created = await applyIssues("o/r", planIssues([finding("f")], [issue(9, finding("g"))], place).steps, async (args) => (calls.push(args.slice(0, 2).join(" ")), "https://github.com/o/r/issues/10\n"));
+      expect(created).toEqual(["https://github.com/o/r/issues/10"]);
       await applyIssues("o/r", planIssues([finding("f")], [], place).steps, async () => Promise.reject(new Error("no"))).catch(() => undefined);
       expect(calls).toEqual([...Array.from({ length: 4 }, () => "label create"), "issue edit", "issue close", "issue create"]);
       expect((await capture.spans()).map((s) => [s.name, s.attributes["codeatlas.issues.steps"], s.attributes["error.type"]])).toEqual([
@@ -187,7 +196,7 @@ describe("the findings of the catalog", () => {
       expect(await findingsOfRepo(q, "nowhere", "o")).toBeNull();
       const call = callerOf(atlasTools(q).module);
       expect(await call(["atlas", "findings"], { repo: "r", owner: "o", limit: 1 })).toMatchObject({ place, findings: [{ value: 30 }], more: 2 });
-      expect(await call(["atlas", "findings"], { repo: "nowhere", owner: "o" })).toEqual({ place: null, findings: [], more: 0 });
+      expect(await call(["atlas", "findings"], { repo: "nowhere", owner: "o" })).toEqual({ place: null, findings: [], more: 0, unread: [] });
     } finally {
       catalog.close();
     }
