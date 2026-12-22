@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { random, type Random } from "@mark1russell7/rigor-generators";
 import { wilson } from "@mark1russell7/rigor-statistics";
 import { declaredCallsOf, type DeclaredFunction } from "./declarations.ts";
+import { atlasDrifts, drawnPins, pinDriftReader, type TemplateScan } from "./pins.ts";
 import { importsOf, matchFunction, referenceOf, tokenLinesOf, type ReferenceFile, type ReferenceFunction } from "./reference.ts";
 
 /** The version of the checks. A new check or a new reference tool gives a new version. */
-export const PRECISION_VERSION: string = "precision/4";
+export const PRECISION_VERSION: string = "precision/5";
 
 /** A dimension counts when the Wilson lower bound of its agreement is this value or more. */
 export const PRECISION_GATE: number = 0.9;
@@ -38,10 +39,18 @@ export interface IndexModule {
   readonly values: Readonly<Record<string, number>>;
 }
 
+/** One row of the repository index of the atlas. */
+export interface IndexRepo {
+  readonly repo: string;
+  readonly values: Readonly<Record<string, number>>;
+}
+
 /** The index of the atlas: the output of the command `dimensions`. */
 export interface CodeIndexFile {
   readonly functions: readonly IndexFunction[];
   readonly modules: readonly IndexModule[];
+  /** The repositories. An index from before `dimensions/4` has none. */
+  readonly repos?: readonly IndexRepo[];
 }
 
 /** One value that does not agree. */
@@ -155,6 +164,17 @@ function referencesOf(root: string, wanted: readonly DeclaredFunction[]): readon
   }
 }
 
+/** The inputs of the check of the pin drift: the repositories that pin the template, and drawn pins of its history. */
+async function pinDriftInputs(index: CodeIndexFile, rng: Random, size: number, reposDir: string, template: TemplateScan): Promise<CheckInput[]> {
+  const pinned = (index.repos ?? []).filter((row) => row.values["pin_drift"] !== undefined);
+  const reader = pinDriftReader(reposDir, template);
+  const live = rng.fork("repos").sample(pinned, Math.min(size, pinned.length)).map((row): CheckInput => ({ place: row.repo, atlas: row.values["pin_drift"], reference: reader.ofRepo(row.repo) }));
+  const root = join(reposDir, template.repo);
+  const pins = drawnPins(root, template.commit, rng.fork("pins"), size);
+  const drifts = await atlasDrifts(root, template, pins);
+  return [...live, ...pins.map((pin, i): CheckInput => ({ place: `${pin.target}@${pin.ref.slice(0, 7)}`, atlas: drifts[i], reference: reader.ofUses([pin]) }))];
+}
+
 /** The inputs of the checks that do not come from the index. */
 export interface CheckOptions {
   /** The folder with a clone of each repository, at the commit of its snapshot. */
@@ -164,89 +184,84 @@ export interface CheckOptions {
   readonly at: string;
   /** The end of the churn window of each repository, from the table `churn_run`. */
   readonly churnUntil?: ReadonlyMap<string, { readonly until: string; readonly days: number }>;
+  /** The scan of the template in the catalog. With no value, the pin drift has no check. */
+  readonly template?: TemplateScan;
+}
+
+/** The place of a function in the report. */
+const placeOf = (f: IndexFunction): string => `${f.repo}:${f.path}:${f.line}`;
+
+/** The value of a reader for each key. The reader starts one time for a key, and a reader that fails gives no value. */
+function readOnce<T>(): (key: string, read: () => T) => T | undefined {
+  const values = new Map<string, T | undefined>();
+  return (key, read) => {
+    if (!values.has(key)) values.set(key, valueOf(read));
+    return values.get(key);
+  };
+}
+
+/** The value of a reader, or no value when it fails: a file that is not in the clone has no reference. */
+function valueOf<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The inputs of the check of the churn: a log of each file of the sample alone, in the window of the scan. */
+function churnInputs(sample: readonly IndexFunction[], options: CheckOptions): CheckInput[] {
+  const counted = readOnce<number | undefined>();
+  return sample.map((f): CheckInput => {
+    const window = options.churnUntil?.get(f.repo);
+    const reference = window === undefined ? undefined : counted(`${f.repo}/${f.path}`, () => commitsOfPath(join(options.reposDir, f.repo), f.path, window.until, window.days));
+    return { place: placeOf(f), atlas: f.values["churn"], reference };
+  });
+}
+
+/** The inputs of the check of the size: the leaves of the syntax tree of the compiler that start in the lines of the function. */
+function tokenInputs(sample: readonly IndexFunction[], reposDir: string): CheckInput[] {
+  const lines = readOnce<readonly number[]>();
+  return sample.map((f): CheckInput => {
+    const starts = lines(`${f.repo}/${f.path}`, () => tokenLinesOf(readFileSync(join(reposDir, f.repo, f.path), "utf8"), f.path));
+    return { place: placeOf(f), atlas: f.values["tokens"], reference: starts?.filter((line) => f.line <= line && line <= f.endLine).length };
+  });
+}
+
+/** The inputs of the check of the module coupling: the imports that the compiler finds in each module of the sample. */
+function importInputs(index: CodeIndexFile, rng: Random, size: number, reposDir: string): CheckInput[] {
+  const importers = index.modules.filter((m) => CHECKED_EXTENSIONS.test(m.path) && m.values["imports"] !== undefined);
+  return rng.sample(importers, Math.min(size, importers.length)).map((m): CheckInput => ({
+    place: `${m.repo}:${m.path}`,
+    atlas: m.values["imports"],
+    reference: valueOf(() => importsOf(readFileSync(join(reposDir, m.repo, m.path), "utf8")).length),
+  }));
 }
 
 /** This function checks each dimension that has an independent tool, on a seeded sample of the index. */
-export function checkIndex(index: CodeIndexFile, options: CheckOptions): PrecisionReport {
+export async function checkIndex(index: CodeIndexFile, options: CheckOptions): Promise<PrecisionReport> {
   const size = options.size ?? SAMPLE_SIZE;
   const rng = random(options.seed);
   const population = index.functions.filter((f) => CHECKED_EXTENSIONS.test(f.path));
   const sample = rng.fork("functions").sample(population, Math.min(size, population.length));
-  const files = new Map<string, ReferenceFile | null>();
-  const fileOf = (repo: string, path: string): ReferenceFile | null => {
-    const key = `${repo}/${path}`;
-    if (!files.has(key)) {
-      try {
-        files.set(key, referenceOf(readFileSync(join(options.reposDir, repo, path), "utf8"), path));
-      } catch {
-        files.set(key, null);
-      }
-    }
-    return files.get(key) ?? null;
-  };
-  const place = (f: IndexFunction): string => `${f.repo}:${f.path}:${f.line}`;
+  const files = readOnce<ReferenceFile>();
 
   const perDimension = new Map<string, CheckInput[]>(FUNCTION_CHECKS.map((c) => [c.dimension, []]));
   const unsafe: CheckInput[] = [];
   for (const f of sample) {
-    const file = fileOf(f.repo, f.path);
-    const usable = file !== null && file.error === null ? file : undefined;
+    const file = files(`${f.repo}/${f.path}`, () => referenceOf(readFileSync(join(options.reposDir, f.repo, f.path), "utf8"), f.path));
+    const usable = file?.error === null ? file : undefined;
     const match = usable === undefined ? undefined : matchFunction(usable.functions, f.line, f.endLine);
-    for (const c of FUNCTION_CHECKS) perDimension.get(c.dimension)?.push({ place: place(f), atlas: f.values[c.dimension], reference: match === undefined ? undefined : c.value(match) });
-    unsafe.push({ place: place(f), atlas: f.values["unsafe_types"], reference: usable?.unsafeLines.filter((line) => f.line <= line && line <= f.endLine).length });
+    for (const c of FUNCTION_CHECKS) perDimension.get(c.dimension)?.push({ place: placeOf(f), atlas: f.values[c.dimension], reference: match === undefined ? undefined : c.value(match) });
+    unsafe.push({ place: placeOf(f), atlas: f.values["unsafe_types"], reference: usable?.unsafeLines.filter((line) => f.line <= line && line <= f.endLine).length });
   }
   const checks: DimensionCheck[] = FUNCTION_CHECKS.map((c) => checkOf(c.dimension, c.method, perDimension.get(c.dimension) ?? []));
   checks.push(checkOf("unsafe_types", "the rules no-explicit-any, no-non-null-assertion and ban-ts-comment of typescript-eslint", unsafe));
-
-  // The size: the leaves of the syntax tree of the TypeScript compiler that start in the lines of the function
-  const tokenFiles = new Map<string, readonly number[] | null>();
-  const tokenInputs: CheckInput[] = sample.map((f) => {
-    const key = `${f.repo}/${f.path}`;
-    if (!tokenFiles.has(key)) {
-      try {
-        tokenFiles.set(key, tokenLinesOf(readFileSync(join(options.reposDir, f.repo, f.path), "utf8"), f.path));
-      } catch {
-        tokenFiles.set(key, null);
-      }
-    }
-    const lines = tokenFiles.get(key) ?? null;
-    return { place: place(f), atlas: f.values["tokens"], reference: lines?.filter((line) => f.line <= line && line <= f.endLine).length };
-  });
-  checks.push(checkOf("tokens", "the leaves of the syntax tree of the TypeScript compiler, in the lines of the function", tokenInputs));
-
-  // The churn: a log of each file of the sample alone, in the window of the scan
-  const churnInputs: CheckInput[] = [];
-  const counted = new Map<string, number | undefined>();
-  for (const f of sample) {
-    const atlas = f.values["churn"];
-    const window = options.churnUntil?.get(f.repo);
-    const key = `${f.repo}/${f.path}`;
-    if (!counted.has(key)) {
-      try {
-        counted.set(key, window === undefined ? undefined : commitsOfPath(join(options.reposDir, f.repo), f.path, window.until, window.days));
-      } catch {
-        counted.set(key, undefined);
-      }
-    }
-    churnInputs.push({ place: place(f), atlas, reference: counted.get(key) });
-  }
-  checks.push(checkOf("churn", "git log of each file alone", churnInputs));
-
+  checks.push(checkOf("tokens", "the leaves of the syntax tree of the TypeScript compiler, in the lines of the function", tokenInputs(sample, options.reposDir)));
+  checks.push(checkOf("churn", "git log of each file alone", churnInputs(sample, options)));
   checks.push(checkOf("fan_in", "the declaration of the callee of each call, from the TypeScript compiler", fanInInputs(sharedNames(population), rng.fork("fan-in"), size, options.reposDir)));
-
-  // The module coupling: the imports of the TypeScript compiler
-  const importers = index.modules.filter((m) => CHECKED_EXTENSIONS.test(m.path) && m.values["imports"] !== undefined);
-  const modules = rng.fork("modules").sample(importers, Math.min(size, importers.length));
-  const importInputs = modules.map((m): CheckInput => {
-    let reference: number | undefined;
-    try {
-      reference = importsOf(readFileSync(join(options.reposDir, m.repo, m.path), "utf8")).length;
-    } catch {
-      reference = undefined;
-    }
-    return { place: `${m.repo}:${m.path}`, atlas: m.values["imports"], reference };
-  });
-  checks.push(checkOf("imports", "ts.preProcessFile of the TypeScript compiler", importInputs));
+  checks.push(checkOf("imports", "ts.preProcessFile of the TypeScript compiler", importInputs(index, rng.fork("modules"), size, options.reposDir)));
+  if (options.template !== undefined) checks.push(checkOf("pin_drift", "git log of each used file of the template alone", await pinDriftInputs(index, rng.fork("pin-drift"), size, options.reposDir, options.template)));
   return { version: PRECISION_VERSION, seed: options.seed, at: options.at, checks };
 }
 

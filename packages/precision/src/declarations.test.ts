@@ -57,7 +57,7 @@ describe("the check of the fan-in", () => {
         // The package `outside` has no installed types, so the atlas sees a member of an outside value
         "packages/b/src/index.ts:close[2]": 1,
       });
-      const check = checkIndex(index, { reposDir, seed: "test", at: "x" }).checks.find((one) => one.dimension === "fan_in");
+      const check = (await checkIndex(index, { reposDir, seed: "test", at: "x" })).checks.find((one) => one.dimension === "fan_in");
       // The compiler has no type for lib.close, so the two functions with the name close have no reference value
       expect(check).toMatchObject({ agree: 6, checked: 6, unmatched: 2, misses: [] });
 
