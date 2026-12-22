@@ -9,7 +9,7 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | `draft-a.jsonl`, `draft-b.jsonl` | The two blind drafts of the 130 items: the area, the category and the sentence of each. |
 | `rater-c.jsonl` | A third blind model rater of the 97 items of the audit: the home, the category and a verdict on the sentence. It is not a person. |
 | `owners-1.jsonl` | The verdicts of the owners of the copies on 50 moves of `moves-1.md`, each with its reason. |
-| `owners-2.jsonl` | The verdicts of round 2 on 36 more moves of `moves-1.md`, each with its reason and its counts. |
+| `owners-2.jsonl` | The verdicts of round 2 on 56 more moves of `moves-1.md`, each with its reason and its counts. |
 | `missed-1.jsonl` | The copies that the owners found and the atlas did not list. |
 | `missed-2.jsonl` | The two copies that round 2 found in the files of the listed functions. |
 | `members-1.jsonl` | The other copies of each clone class of the subset, with their moves, and the owner verdict of each `pr` move. The lists named only one copy of each class. |
@@ -64,14 +64,14 @@ The pilot labels each function of three repositories with the population rule of
 
 ## Round 2 of the owner verdicts
 
-`owners-2.jsonl` has the verdicts of 36 more moves (2026-12-22): `template` 14, `ireko` 7, `crawler` 6, `headroom` 6, and one each of `splay`, `cue` and `grafana-infra`. One agent read each copy and its home at the current `main`.
+`owners-2.jsonl` has the verdicts of the 56 moves of 11 repositories (2026-12-22): `AsyncBrowserContext` 17, `template` 14, `ireko` 7, `crawler` 6, `headroom` 6, and one each of `concat-src`, `cue`, `grafana-infra`, `splay`, `splay-react` and `ts-base`. One agent read each copy and its home at the current `main`.
 
-- 3 are right: 0.083 [0.029, 0.218]. For two of them, the copy is gone already.
-- 4 are real copies with another home. Three of them compare versions, and their home is `package-id`, which is newer than the labels.
-- 6 are right after a change of the home or a decision, 1 is right in part, and 22 are wrong.
+- 17 are right: 0.304 [0.199, 0.433]. 12 of them are one copy: the linter `ste-lint` in `AsyncBrowserContext`.
+- Without that copy, 5 of 44 are right: 0.114 [0.050, 0.240]. For 4 of the 5, the copy is gone already.
+- 7 are real copies with another home. Three of them compare versions, and their home is `package-id`, which is newer than the labels.
+- 6 are right after a change of the home or a decision, 1 is right in part, and 25 are wrong.
 - A differential test on seeded inputs gives the counts in the reasons. It ran each copy against the published home.
 - The copies stay in their repositories. No pull request moved one in this round.
-- 20 moves have no verdict of round 2: `AsyncBrowserContext` 17, `concat-src`, `splay-react` and `ts-base` one each. The agent had no copy of these repositories.
 - The rates of round 1 and the sample `owner-homes-1.jsonl` do not change.
 
 ## The owner sample for CA12
