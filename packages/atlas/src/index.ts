@@ -149,6 +149,8 @@ export {
 export type { DriftState, PinAgeOptions, PinAges, PinDrift, PinFreshness, PinLag, PinLags, RepoPinAge, StaleRepo, StampCheck, StampFileCheck, StampFreshness, TemplateChange, TemplateVersion, TemplateVersions, RepoDrift, TemplateDrift, TemplateFileRecord, TemplatePin, TemplateRecords } from "./templates.ts";
 export { CONVENTIONS_VERSION, INSTALL_RULES, conventionsBreaks, conventionsCheckOfRepo, conventionsMarkdown } from "./conventions.ts";
 export type { ConventionsBreak, ConventionsBreaks, ConventionsCheck, ConventionsRule, RuleBreaks, RuleStatus } from "./conventions.ts";
+export { ISSUE_LABEL, ISSUE_STEPS_METRIC, ISSUE_VERDICTS, ISSUES_READ_LIMIT, NEW_ISSUES_LIMIT, applyIssues, complexFindings, findingPrecision, findingsOfRepo, issueBody, issuesOf, markOfBody, planIssues, stepCalls, verdictLabel, verdictOfLabels } from "./issues.ts";
+export type { AtlasIssue, Finding, FindingPlace, FindingPrecision, IssuePlan, IssueStep, IssueVerdict } from "./issues.ts";
 export { RATCHET_CHECKS_METRIC, RATCHET_DIMENSIONS, RATCHET_DURATION_METRIC, RATCHET_LIMITS, RATCHET_VERSION, allowancesOf, blobsOf, changedFilesOf, compareRatchet, earlierForms, functionsOfSource, ratchet, ratchetAnnotations, ratchetMarkdown, ratchetVerdict } from "./ratchet.ts";
 export type { ChangedFile, RatchetAllowance, RatchetComparison, RatchetDimension, RatchetFunction, RatchetOptions, RatchetReport, RatchetRow, RatchetUnread, RatchetValues, RatchetVerdict } from "./ratchet.ts";
 export { repoOfRemote, rescanRepo, scanRepoInto } from "./rescan.ts";

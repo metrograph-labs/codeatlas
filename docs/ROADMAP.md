@@ -18,7 +18,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
-| CA22 | next: target 11-20 | P1 | Findings as issues: one issue for each finding, with a stable key, an update, a close and an owner verdict |
+| CA22 | in progress: the command `issues` plans the steps, and it writes on GitHub only with `--apply`. The tool `atlas.findings` gives the findings. The first kind is the complex function. The first issue in a repository is next | P1 | Findings as issues: one issue for each finding, with a stable key, an update, a close and an owner verdict |
 | CA25 | next | P1 | The fan-in passes its precision check: the TypeScript compiler finds the declaration of each call, so a count is not by name |
 | CA26 | next: after CA19 | P2 | The coverage passes a precision check: the tests of a sample run again with coverage, and the hits agree with the report |
 | CA27 | next: after CA26 | P2 | The hotspot counts when its three parts count, and the ratchet uses it |
@@ -27,7 +27,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
-| CA23 | later: first entry 11-30 | P2 | The automation ledger: each month, the judgment task with the most volume goes into the parser |
+| CA23 | in progress: `labels/README.md` has the first entry. It names the task with the most volume, and the rule that comes next | P2 | The automation ledger: each month, the judgment task with the most volume goes into the parser |
 | CA12 | in progress: the commands `reference` and `categories` give the precision and the recall of each category. An owner sample of 50 gives a home precision of 0.28. The 97 labels of a person are next | P1 | A hand-labeled sample, for the precision and recall of each judgment category |
 
 ## Done

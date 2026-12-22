@@ -60,6 +60,24 @@ The pilot labels each function of three repositories with the population rule of
 - The labels have a text kind. There are 157 plain string helpers in 25 repositories, 12 Markdown parsers, 7 text measurement functions and 3 functions for English word forms.
 - No two of the 157 plain string helpers have the same shape. Thus 157 is a count by purpose, not a count of clones.
 
+## The automation ledger (CA23)
+
+Each month, this ledger lists the tasks that need a judgment, with their volume and their cost. The task with the most volume is the next one that a rule of the parser replaces. A rule replaces a task only when its precision passes the gate on the owner verdicts.
+
+### The first entry
+
+| Task | Who does it | Volume | Cost in tokens | Right results |
+| --- | --- | --- | --- | --- |
+| The home of a function with a copy or a shared name (CA14) | A model | 999 functions, 25,076 lines | 1,290,881 | 8 of 50 checked moves: 0.160 [0.083, 0.285] |
+| The home of each function of three repositories (CA13) | A model | 172 functions, 4,303 lines | 216,583 | The owners did not check them |
+| The formula leads (CA15) | A rule | 30 leads | 0 | Real copies 24 of 30: 0.800 [0.627, 0.905]. The right home 7 of 24: 0.292 [0.149, 0.492] |
+| The planned pairs (CA5) | A rule | 41 pairs | 0 | 18 of 41: 0.439 [0.299, 0.590] |
+
+- The task with the most volume is the home of a function with a copy. It used 86 % of the counted tokens.
+- One part of it is a rule now: a function that calls the home for its general part gets no pull request. The rule took 8 of the 157 moves away.
+- The largest group of errors is a home for a function that has none: 32 of the 50 verdicts. Thus the next rule finds this case before the model reads the function.
+- The owners also used tokens for their verdicts. The atlas does not count them, so the cost of a rule is not zero for the owners.
+
 ## The owner sample for CA12
 
 The owners of the copies are the agents that keep each repository. They read the home and test the behavior. Thus their verdicts give a labeled sample of the task `home`. `owner-homes-1.jsonl` has this sample.

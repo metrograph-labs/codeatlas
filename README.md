@@ -35,6 +35,7 @@ node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --ma
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
 node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kinds.md
+node packages/atlas/src/cli.ts issues --db catalog.sqlite --repo <owner>/<name> [--limit 1] [--apply]
 node packages/atlas/src/cli.ts ratchet --base origin/main [--root <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
@@ -56,6 +57,18 @@ The option `--files published` of `facts` reads the code of a package as npm ins
 The atlas reads each owner of `packages/atlas/src/owners.ts`: `mark1russell7` and `metrograph-labs`. The flag `--owners` gives each owner of that list. The option `--owner` takes one login, or a list of logins with commas. A repository name that two owners have stops the command, because the catalog keys each repository by its name. The owner of each repository comes from the remote `origin` of its clone, and each link of the site goes to that owner.
 
 The command `previous-trend` reads the trend of the last deploy. It reads the Pages site of each owner, the current owner first. When each site gives 404, it reads the Pages artifact of the last deploy. Its exit code is 3 only for a repository with no deploy.
+
+## The findings as issues
+
+The command `issues` prints the steps that bring the issues of a repository in step with its findings. It writes on GitHub only with `--apply`. The first kind of finding is a function with a cognitive complexity over 15.
+
+- A finding has one issue. Its key is the kind, the path and the name, so an edit does not make a second issue. A rename or a move of the function closes the issue and makes a new one.
+- A run makes one new issue at most, for the most complex function. The option `--limit` changes this.
+- The issue gets a new text when the value changes. It closes when the finding is gone, and it opens again when the finding comes back.
+- The owner gives a verdict with the label `atlas:fix`, `atlas:fine` or `atlas:wrong`. A finding with the verdict fine or wrong closes, and it does not come back.
+- An issue that a person closed stays closed. An issue with no mark of the atlas does not change.
+- The output has the precision of each kind of finding: the verdicts fix and fine count as right.
+- With no snapshot of the repository in the catalog, the command stops, and no issue closes.
 
 ## The ratchet of the functions
 
@@ -95,6 +108,7 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.nearPairs` | The pairs of near copies in all repositories, the most common code first. |
 | `atlas.homes` | The functions outside their homes of the map of homes. |
 | `atlas.importers` | Each import of a specifier. |
+| `atlas.findings` | The functions of one repository that are over the limit, the most complex first. |
 | `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
 | `atlas.rescan` | A new scan of one repository of the catalog from a local clone. Only new blobs are parsed. |
 

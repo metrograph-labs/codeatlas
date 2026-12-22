@@ -12,6 +12,7 @@ import { homeCandidates, type HomeCandidate } from "./candidates.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
+import { findingsOfRepo, type Finding, type FindingPlace } from "./issues.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
@@ -273,6 +274,24 @@ const RescanOutput: z.ZodType<RescanResult> = z.object({
   ms: z.number(),
 });
 
+const FindingsInput = z.object({
+  repo: z.string().min(1).describe("The repository, for example codeatlas"),
+  owner: z.string().min(1).describe("The GitHub owner of the repository"),
+  limit: z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most findings to give. The default is 20"),
+});
+
+interface FindingsOutputValue {
+  place: FindingPlace | null;
+  findings: Finding[];
+  more: number;
+}
+
+const FindingsOutput: z.ZodType<FindingsOutputValue> = z.object({
+  place: z.object({ owner: z.string(), repo: z.string(), commit: z.string() }).nullable().describe("It is null when the catalog has no read of the repository"),
+  findings: z.array(z.object({ key: z.string(), kind: z.string(), title: z.string(), path: z.string(), line: z.number(), endLine: z.number(), value: z.number(), limit: z.number() })),
+  more: z.number().describe("The findings that the limit leaves out"),
+});
+
 const RatchetInput = z.object({
   path: z.string().min(1).describe("The absolute path of a checkout of the repository"),
   base: z.string().min(1).describe("The branch or commit that the change goes into, for example origin/main"),
@@ -379,6 +398,18 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
             more: Math.max(0, home.copies.length - limit),
           })),
         };
+      })
+      .build(),
+    createProcedure()
+      .path(["atlas", "findings"])
+      .input(FindingsInput)
+      .output(FindingsOutput)
+      .meta(meta("Give the findings of one repository, the most important first: the functions that are over the limit of the cognitive complexity"))
+      .handler(async (input) => {
+        const read = await findingsOfRepo(q, input.repo, input.owner);
+        const limit = input.limit ?? 20;
+        const findings = read?.findings ?? [];
+        return { place: read?.place ?? null, findings: findings.slice(0, limit), more: Math.max(0, findings.length - limit) };
       })
       .build(),
     createProcedure()
