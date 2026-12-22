@@ -63,9 +63,9 @@ describe("changedRepos and staleRepos", () => {
     expect(changedRepos(heads, indexed)).toEqual(["late", "moved", "new"]);
   });
 
-  it("fails a head that waits 6 hours or more, and a head with no known time", () => {
+  it("fails a head that waits 6 hours or more, and a head with no known time", async () => {
     const times: Record<string, string | null> = { moved: "2026-11-09T10:00:00Z", late: "2026-11-09T05:00:00Z", new: null };
-    const stale = staleRepos(heads, indexed, "2026-11-09T12:00:00Z", (repo) => times[repo] ?? null);
+    const stale = await staleRepos(heads, indexed, "2026-11-09T12:00:00Z", (repo) => times[repo] ?? null);
     expect(stale.map((s) => [s.repo, s.hours, s.fails, s.indexed])).toEqual([
       ["moved", 2, false, A],
       ["late", 7, true, A],

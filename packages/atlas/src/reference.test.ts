@@ -1,9 +1,10 @@
 import { HOMES } from "@mark1russell7/conventions";
+import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
 import { manifestsOfRepo } from "./manifests.ts";
 import { queryOf } from "./query.ts";
-import { homeFacts, labelsOfLine, moveOf, packageCallsOf, TEST_SUPPORT, precisionOf, raterOfText, REFERENCE_NOTE, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
+import { homeFacts, labelsOfLine, moveOf, packageCallsOf, TEST_SUPPORT, categoriesOf, categoryTable, OTHER_RATERS_NOTE, PERSON_NOTE, precisionOf, precisionOfRater, raterOfText, REFERENCE_NOTE, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
 import type { SampleFile, SampleItem } from "./sample.ts";
 import { Catalog } from "./store.ts";
 import { GitRepos } from "./testing/git-repo.ts";
@@ -59,8 +60,8 @@ describe("referenceOf", () => {
     ]);
     // The purpose of s2: two raters that differ, and no third label
     expect(reference.tasks).toEqual([
-      { task: "home", items: 4, fact: 0, raters: 2, unknown: 2, factChecked: 0, factAgree: 0 },
-      { task: "purpose", items: 2, fact: 0, raters: 1, unknown: 1, factChecked: 0, factAgree: 0 },
+      { task: "home", items: 4, person: 0, fact: 0, raters: 2, unknown: 2, factChecked: 0, factAgree: 0 },
+      { task: "purpose", items: 2, person: 0, fact: 0, raters: 1, unknown: 1, factChecked: 0, factAgree: 0 },
     ]);
   });
 
@@ -86,17 +87,75 @@ describe("precisionOf", () => {
     expect(home).toMatchObject({ task: "home", note: REFERENCE_NOTE, hits: 2, misses: 1, unknown: 1, missing: 0, precision: 2 / 3 });
     expect(home.low).toBeGreaterThan(0);
     expect(home.high).toBeLessThan(1);
-    expect(home.settled).toEqual({ fact: 1 / 3, raters: 2 / 3 });
-    expect(home.labels.map((l) => [l.label, l.hits, l.misses])).toEqual([
-      ["cli", 1, 0],
-      ["random", 0, 1],
-      ["statistics", 1, 0],
+    expect(home.settled).toEqual({ person: 0, fact: 1 / 3, raters: 2 / 3 });
+    // The reference has `bench` for s2, and the labeler does not find it
+    expect(home.labels.map((l) => [l.label, l.hits, l.misses, l.missed])).toEqual([
+      ["bench", 0, 0, 1],
+      ["cli", 1, 0, 0],
+      ["random", 0, 1, 0],
+      ["statistics", 1, 0, 0],
     ]);
     expect(result.tasks[1]).toMatchObject({ task: "purpose", hits: 0, misses: 0, missing: 2, precision: null });
     const markdown = referenceMarkdown(reference, [result]);
     expect(markdown).toContain(`Each figure is ${REFERENCE_NOTE}, with the Wilson 95 % interval.`);
     expect(markdown).toContain("| home | 66.7% |");
     expect(markdown).toContain("| purpose | not known |");
+    expect(markdown).toContain("| `bench` | no item | 0 of 1: 0.00 [");
+  });
+
+  it("puts a label of a person before a fact and before the raters", () => {
+    const raters = [rater("a", ["statistics", "bench"]), rater("b", ["statistics", "bench"]), rater("c", ["statistics", "bench"])];
+    const facts = [{ subject: "s1", task: "home", label: "statistics", fact: "copy" }];
+    const reference = referenceOf(sample, raters, facts, rater("person", ["none"]));
+    expect(reference.note).toBe(PERSON_NOTE);
+    expect(reference.labels.slice(0, 2).map((l) => [l.label, l.by, l.votes])).toEqual([["none", "person", 0], ["bench", "raters", 3]]);
+    // The fact and the majority still agree with each other
+    expect(reference.tasks[0]).toMatchObject({ person: 1, fact: 0, raters: 1, factChecked: 1, factAgree: 1 });
+    const home = precisionOf(reference, rater("pilot", ["statistics", "bench"])).tasks[0]!;
+    expect([home.precision, home.settled, home.note]).toEqual([0.5, { person: 0.5, fact: 0, raters: 0.5 }, PERSON_NOTE]);
+    expect(referenceMarkdown(reference, [])).toContain("A label of a person settles an item first. A fact of Layer 1 settles a label next.");
+  });
+
+  it("does not count the votes of a rater in the figure of that rater", () => {
+    // Rater c is alone on s1. On s2, c makes the majority with a
+    const raters = [rater("a", ["statistics", "bench"]), rater("b", ["statistics", "random"]), rater("c", ["none", "bench"])];
+    expect(precisionOf(referenceOf(sample, raters), raters[2]!).tasks[0]).toMatchObject({ hits: 1, misses: 1, unknown: 0 });
+    const alone = precisionOfRater(sample, raters, "c");
+    expect(alone.tasks[0]).toMatchObject({ hits: 0, misses: 1, unknown: 1, note: OTHER_RATERS_NOTE });
+    expect(() => precisionOfRater(sample, raters, "d")).toThrow("No rater has the name d");
+  });
+});
+
+describe("categoriesOf", () => {
+  const pair = fc.record({ given: fc.constantFrom("a", "b", "c", "none"), truth: fc.constantFrom("a", "b", "c", "none") });
+
+  it("counts each item one time as given and one time as true", () => {
+    fc.assert(
+      fc.property(fc.array(pair, { maxLength: 40 }), (pairs) => {
+        const rows = categoriesOf(pairs);
+        const total = (of: (row: (typeof rows)[number]) => number): number => rows.reduce((sum, row) => sum + of(row), 0);
+        expect(total((r) => r.hits + r.misses)).toBe(pairs.length);
+        expect(total((r) => r.hits + r.missed)).toBe(pairs.length);
+        for (const row of rows) {
+          expect(row.low).toBeLessThanOrEqual(row.high);
+          expect(row.recallLow).toBeLessThanOrEqual(row.recallHigh);
+          expect([row.hits + row.misses, row.hits + row.missed]).toEqual([pairs.filter((p) => p.given === row.label).length, pairs.filter((p) => p.truth === row.label).length]);
+        }
+      }),
+    );
+  });
+
+  it("gives the precision of a category as the recall of the exchanged labels", () => {
+    fc.assert(
+      fc.property(fc.array(pair, { maxLength: 40 }), (pairs) => {
+        const other = new Map(categoriesOf(pairs.map((p) => ({ given: p.truth, truth: p.given }))).map((row) => [row.label, row]));
+        for (const row of categoriesOf(pairs)) expect([row.low, row.high, row.misses]).toEqual([other.get(row.label)?.recallLow, other.get(row.label)?.recallHigh, other.get(row.label)?.missed]);
+      }),
+    );
+  });
+
+  it("writes no share for a category with no item", () => {
+    expect(categoryTable("home", categoriesOf([{ given: "a", truth: "b" }])).slice(2).map((line) => line.replace(/\[.*?\]/g, "[]"))).toEqual(["| `a` | 0 of 1: 0.00 [] | no item |", "| `b` | no item | 0 of 1: 0.00 [] |"]);
   });
 });
 

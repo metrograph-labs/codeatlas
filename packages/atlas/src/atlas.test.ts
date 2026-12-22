@@ -218,10 +218,10 @@ describe("clone", () => {
     expect(ownersOption(["--owner", "a,--upload-pack=x"])).toEqual({ error: 'The owner "--upload-pack=x" is not a GitHub name.' });
   });
 
-  it("lists the repositories of each owner by name, and stops on a name that two owners have", () => {
+  it("lists the repositories of each owner by name, and stops on a name that two owners have", async () => {
     const lists: Record<string, string[]> = { a: ["vex", "codeatlas"], b: ["packing"], c: ["CodeAtlas"] };
     const list = (owner: string): string[] => lists[owner] ?? [];
-    const repos = ownedRepos(["a", "b"], list);
+    const repos = await ownedRepos(["a", "b"], list);
     expect(repos).toEqual([
       { owner: "a", name: "codeatlas" },
       { owner: "b", name: "packing" },
@@ -229,7 +229,7 @@ describe("clone", () => {
     ]);
     expect(ownerMap(repos).get("packing")).toBe("b");
     expect(cloneUrl({ owner: "metrograph-labs", name: "codeatlas" })).toBe("https://github.com/metrograph-labs/codeatlas.git");
-    expect(() => ownedRepos(["a", "b", "c"], list)).toThrow("More than one owner has a repository with the name codeatlas (a/codeatlas, c/CodeAtlas)");
+    await expect(ownedRepos(["a", "b", "c"], list)).rejects.toThrow("More than one owner has a repository with the name codeatlas (a/codeatlas, c/CodeAtlas)");
   });
 
   it("gives the owner of each form of a GitHub remote, and nothing for another host", () => {

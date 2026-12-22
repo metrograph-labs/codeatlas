@@ -8,12 +8,15 @@
  * - `codeatlas facts [--out facts.jsonl] [--markdown facts.md] [--cache <facts.jsonl>] [--files sources|published] [--repos-dir <folder>] [<name>=<path> ...]`
  * - `codeatlas sample --db <catalog.sqlite> --out <sample.json>`
  * - `codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>`
- * - `codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]`
+ * - `codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]`
+ * - `codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]`
  * - `codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>`
  * - `codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>`
  * - `codeatlas previous-trend (--owner <owners> | --owners) --repo <name> --out <trend.json> [--workflow pages.yml]`
  * - `codeatlas drift --db <catalog.sqlite> [--out drift.json] [--markdown drift.md] [--gate]`
  * - `codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]`
+ * - `codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]`
+ * - `codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]`
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
@@ -30,6 +33,7 @@
  *
  * The command sample draws the seeded sample of functions of `SAMPLE_PLAN` from a catalog, for the labels of Layer 2.
  * The command agreement compares two drafts of labels of the sample, and writes the kappa, the confusion and the audit.
+ * The command categories reads a file whose lines have two labels, and writes the precision and the recall of each category.
  * The command verdict compares the answers of the person with the audit, and writes the verdict and the labels of the truth.
  *
  * The command trend adds the point of a catalog to the trend file of the last build.
@@ -39,10 +43,11 @@
  *
  * The command queries writes the answers of the query set of a catalog as JSON, for the site.
  * The command coverage reads the coverage artifacts of the CI of each repository into the catalog, and writes the report.
+ * The command api-kinds counts the public API of each home package by kind, with the share that a procedure reaches.
+ * The command size counts the repositories of the owners and the bytes of their languages, from the GitHub API.
  * The command drift writes the drift of each repository from the template, and the share of the current repositories.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
  */
-import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,13 +71,16 @@ import {
 import { queryOf } from "./query.ts";
 import { agreementOf, type AgreementFile, type DraftLabel } from "./agreement.ts";
 import { verdictOf, type PersonAnswer } from "./verdict.ts";
-import { homeFacts, precisionOf, raterOfText, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
+import { categoriesOf, categoryTable, homeFacts, precisionOf, precisionOfRater, raterOfText, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
 import { populationOf, sampleFile, SAMPLE_PLAN, type SampleFile } from "./sample.ts";
 import { Catalog, readOnlyCatalog } from "./store.ts";
 import { addPoint, filterTrend, trendPoint } from "./trend.ts";
 import { querySet } from "./query-set.ts";
 import { factsMarkdown, factsSummary, gateVerdict, type GateVerdict } from "./summary.ts";
 import { clonePublic, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type OwnedRepo } from "./clone.ts";
+import { apiKinds, apiKindsMarkdown, ghFiles, type ApiKindsReport } from "./api-kinds.ts";
+import { gh } from "./gh.ts";
+import { corpusSizeMarkdown, readCorpusSize, type CorpusSize } from "./size.ts";
 import { DEFAULT_IO, FIRST_DEPLOY_EXIT, previousTrend } from "./previous-trend.ts";
 import { changedRepos, DELAY_DAYS, delayStats, freshMarkdown, FRESHNESS_HOURS, indexedHeads, remoteHeads, staleRepos, type FreshReport } from "./fresh.ts";
 import { coverageGaps, coverageGapsMarkdown, coverageMarkdown, coverageOfRepo, coverageReport, ghArtifacts } from "./coverage.ts";
@@ -133,8 +141,9 @@ const USAGE = `Usage:
   codeatlas catalog [--out catalog.sqlite] [--markdown catalog.md] [--repos-dir <folder>] [<name>=<path> ...]
   codeatlas sample --db <catalog.sqlite> --out <sample.json>
   codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>
+  codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]
   codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>
-  codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]
+  codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]
   codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>
   codeatlas previous-trend (--owner <owners> | --owners) --repo <name> --out <trend.json> [--workflow pages.yml]
   codeatlas queries --db <catalog.sqlite> --out <queries.json>
@@ -145,6 +154,8 @@ const USAGE = `Usage:
   codeatlas dimensions --db <catalog.sqlite> [--out dimensions.json] [--markdown dimensions.md] [--catalog site-dimensions.json]
   codeatlas formulas --db <catalog.sqlite> --finds <finds.jsonl> [--verdicts <verdicts.jsonl>] [--out formulas.json] [--markdown formulas.md] [--top 30]
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
+  codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
+  codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
@@ -168,16 +179,16 @@ function ownersOrExit(argv: readonly string[]): readonly string[] | number {
  * This function lists the public repositories of each owner. When the list fails, or when two owners have one name,
  * it prints the error and gives undefined.
  */
-function listOwned(owners: readonly string[]): OwnedRepo[] | undefined {
+async function listOwned(owners: readonly string[]): Promise<OwnedRepo[] | undefined> {
   try {
-    return ownedRepos(owners);
+    return await ownedRepos(owners);
   } catch (error) {
     console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
     return undefined;
   }
 }
 
-function main(argv: readonly string[]): number | Promise<number> {
+async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
   if (command === "clone") {
     const owners = ownersOrExit(rest);
@@ -193,7 +204,7 @@ function main(argv: readonly string[]): number | Promise<number> {
     let failed: string[];
     try {
       // The template gets its history, so the drift reads the content of each pin
-      ({ failed } = clonePublic(owners, into, console.error, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only));
+      ({ failed } = await clonePublic(owners, into, console.error, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only));
     } catch (error) {
       console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
       return 1;
@@ -209,11 +220,14 @@ function main(argv: readonly string[]): number | Promise<number> {
   if (command === "agreement") return agreement(rest);
   if (command === "verdict") return verdict(rest);
   if (command === "reference") return reference(rest);
+  if (command === "categories") return categories(rest);
   if (command === "trend") return trend(rest);
   if (command === "drift") return drift(rest);
   if (command === "breaks") return breaks(rest);
   if (command === "coverage") return coverage(rest);
   if (command === "prune") return prune(rest);
+  if (command === "size") return size(rest);
+  if (command === "api-kinds") return apiKindsCommand(rest);
   if (command === "planned") return planned(rest);
   if (command === "formulas") return formulas(rest);
   if (command === "dimensions") return dimensions(rest);
@@ -419,7 +433,7 @@ function catalog(argv: readonly string[]): number {
  * This function removes from the catalog `--db` each repository that is not a public source repository of an owner
  * at this time. A repository that becomes private thus leaves the catalog, and the artifacts of the next run do not have it.
  */
-function prune(argv: readonly string[]): number {
+async function prune(argv: readonly string[]): Promise<number> {
   const path = argv.includes("--db") ? argv[argv.indexOf("--db") + 1] : undefined;
   const owners = ownersOrExit(argv);
   if (typeof owners === "number") return owners;
@@ -427,7 +441,7 @@ function prune(argv: readonly string[]): number {
     console.error(USAGE);
     return 2;
   }
-  const repos = listOwned(owners);
+  const repos = await listOwned(owners);
   if (repos === undefined) return 1;
   const names = repos.map((repo) => repo.name);
   if (names.length === 0) {
@@ -522,7 +536,8 @@ function verdict(argv: readonly string[]): number {
 
 /**
  * This function writes the provisional reference of the sample `--sample` from the raters `--rater`, and the home
- * facts of the catalog `--db`. Each `--labeler` gets its precision against the reference.
+ * facts of the catalog `--db`. The answers `--person` settle an item before a fact. Each `--labeler` gets its precision
+ * and its recall for each category. A labeler with the name of a rater gets a reference without its own votes.
  */
 async function reference(argv: readonly string[]): Promise<number> {
   const arg = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -534,7 +549,8 @@ async function reference(argv: readonly string[]): Promise<number> {
   };
   const raters = all("--rater").map(named);
   const labelers = all("--labeler").map(named);
-  if (samplePath === undefined || out === undefined || raters.length < 3 || [...raters, ...labelers].includes(undefined)) {
+  const persons = all("--person").map(named);
+  if (samplePath === undefined || out === undefined || raters.length < 3 || persons.length > 1 || [...raters, ...labelers, ...persons].includes(undefined)) {
     console.error(USAGE);
     return 2;
   }
@@ -548,18 +564,50 @@ async function reference(argv: readonly string[]): Promise<number> {
       catalog.close();
     }
   }
-  const file = referenceOf(sample, raters.filter((r) => r !== undefined), facts);
-  const precisions = labelers.filter((r) => r !== undefined).map((labeler) => precisionOf(file, labeler));
+  const known = raters.filter((r) => r !== undefined);
+  const file = referenceOf(sample, known, facts, persons[0]);
+  // A rater does not vote on its own figure
+  const precisions = labelers
+    .filter((r) => r !== undefined)
+    .map((labeler) => (known.some((r) => r.by === labeler.by) ? precisionOfRater(sample, known, labeler.by, facts, persons[0]) : precisionOf(file, labeler)));
   writeFileSync(out, `${JSON.stringify({ reference: file, facts, precisions }, null, 1)}
 `);
   if (markdown !== undefined) writeFileSync(markdown, referenceMarkdown(file, precisions));
-  for (const t of file.tasks) console.error(`reference: ${t.task} ${t.items} items, ${t.fact} by a fact (${t.factAgree} of ${t.factChecked} confirmed by the raters), ${t.raters} by the raters, ${t.unknown} unknown`);
+  for (const t of file.tasks) console.error(`reference: ${t.task} ${t.items} items, ${t.person} by a person, ${t.fact} by a fact (${t.factAgree} of ${t.factChecked} confirmed by the raters), ${t.raters} by the raters, ${t.unknown} unknown`);
   for (const p of precisions) {
     for (const t of p.tasks) {
       const value = t.precision === null ? "not known" : t.precision.toFixed(3);
       console.error(`precision: ${p.by} ${t.task} ${value} [${t.low.toFixed(3)}, ${t.high.toFixed(3)}] ${p.note}, ${t.hits} hits, ${t.misses} misses, ${t.unknown} unknown`);
     }
   }
+  return 0;
+}
+
+/**
+ * This function reads the lines of `--labels`. The field `--given` has the label of a labeler, and the field `--truth`
+ * has the label that is right. It writes the precision and the recall of each category as Markdown.
+ */
+function categories(argv: readonly string[]): number {
+  const arg = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const [path, given, truth, markdown] = [arg("--labels"), arg("--given"), arg("--truth"), arg("--markdown")];
+  if (path === undefined || given === undefined || truth === undefined) {
+    console.error(USAGE);
+    return 2;
+  }
+  const rows = readFileSync(path, "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const pairs = rows.flatMap((row) => (typeof row[given] === "string" && typeof row[truth] === "string" ? [{ given: row[given], truth: row[truth] }] : []));
+  // A file with no pair is not a precision of 0: the name of a field is wrong
+  if (pairs.length === 0) {
+    console.error(`categories: no line of ${path} has the fields ${given} and ${truth}`);
+    return 1;
+  }
+  const text = `${categoryTable(truth, categoriesOf(pairs)).join("\n")}\n`;
+  if (markdown === undefined) console.log(text);
+  else writeFileSync(markdown, text);
+  console.error(`categories: ${pairs.length} items, ${rows.length - pairs.length} lines with no pair`);
   return 0;
 }
 
@@ -577,7 +625,7 @@ async function trend(argv: readonly string[]): Promise<number> {
     console.error(owners !== undefined && "error" in owners ? owners.error : USAGE);
     return 2;
   }
-  const repos = owners === undefined ? undefined : listOwned(owners.owners);
+  const repos = owners === undefined ? undefined : await listOwned(owners.owners);
   if (owners !== undefined && repos === undefined) return 1;
   const keep = repos?.map((repo) => repo.name);
   const catalog = new Catalog(db);
@@ -682,7 +730,7 @@ async function fresh(argv: readonly string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const repos = listOwned(owners);
+  const repos = await listOwned(owners);
   if (repos === undefined) return 1;
   const ownerOf = ownerMap(repos);
   const heads = remoteHeads(repos);
@@ -692,11 +740,11 @@ async function fresh(argv: readonly string[]): Promise<number> {
     const q = catalog === undefined ? undefined : queryOf(catalog);
     const indexed = q === undefined ? new Map() : await indexedHeads(q);
     // The commit time of a head comes from the API only for the heads that the index does not have
-    const timeOf = (repo: string, sha: string): string | null => {
+    const timeOf = async (repo: string, sha: string): Promise<string | null> => {
       try {
         const owner = ownerOf.get(repo);
         if (owner === undefined) return null;
-        return execFileSync("gh", ["api", `repos/${owner}/${repo}/commits/${sha}`, "--jq", ".commit.committer.date"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+        return (await gh(["api", `repos/${owner}/${repo}/commits/${sha}`, "--jq", ".commit.committer.date"])).trim() || null;
       } catch {
         return null;
       }
@@ -706,7 +754,7 @@ async function fresh(argv: readonly string[]): Promise<number> {
       repos: repos.length,
       unread: heads.filter((h) => h.head === null).map((h) => h.repo),
       changed: changedRepos(heads, indexed),
-      stale: staleRepos(heads, indexed, now, timeOf),
+      stale: await staleRepos(heads, indexed, now, timeOf),
       delay: q === undefined ? { days: DELAY_DAYS, commits: 0, median: null, p95: null } : await delayStats(q, now),
     };
     const changedFile = option("--changed");
@@ -828,7 +876,7 @@ async function coverage(argv: readonly string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const repos = listOwned(owners);
+  const repos = await listOwned(owners);
   if (repos === undefined) return 1;
   const catalog = new Catalog(db);
   try {
@@ -838,7 +886,7 @@ async function coverage(argv: readonly string[]): Promise<number> {
     for (const s of snapshots) {
       try {
         const paths = new Set((pathsOf.all(s.id) as { path: string }[]).map((row) => row.path));
-        const run = coverageOfRepo(source, s.repo, s.commit, paths, join(dir, s.repo));
+        const run = await coverageOfRepo(source, s.repo, s.commit, paths, join(dir, s.repo));
         if (run !== undefined) catalog.putCoverage(s.id, run);
       } catch (error) {
         console.log(`::warning::The coverage of ${s.repo} did not read: ${String(error).split("\n")[0]}`);
@@ -855,6 +903,49 @@ async function coverage(argv: readonly string[]): Promise<number> {
   } finally {
     catalog.close();
   }
+}
+
+/**
+ * This function counts the public API of each home package by kind, from the API reports on GitHub. A read that
+ * failed gets a warning, and the report names it. The command fails when no wrap or no API report reads.
+ */
+async function apiKindsCommand(argv: readonly string[]): Promise<number> {
+  const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  let result: ApiKindsReport;
+  try {
+    result = await apiKinds(ghFiles(), new Date().toISOString());
+  } catch (error) {
+    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    return 1;
+  }
+  for (const row of result.noRead) console.log(`::warning::${row.repo}${row.path === null ? "" : ` ${row.path}`} did not read: ${row.reason}`);
+  const out = option("--out");
+  const markdown = option("--markdown");
+  if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
+  if (markdown !== undefined) writeFileSync(markdown, apiKindsMarkdown(result));
+  const functions = result.totals.function;
+  console.error(`api-kinds: ${result.packages.length} of ${result.homes} home packages, ${functions?.names ?? 0} functions, ${functions?.reached ?? 0} with a procedure, ${result.noRead.length} not read`);
+  return result.packages.length === 0 ? 1 : 0;
+}
+
+/** This function writes the count and the bytes of the repositories of the owners. */
+async function size(argv: readonly string[]): Promise<number> {
+  const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const owners = ownersOrExit(argv);
+  if (typeof owners === "number") return owners;
+  let result: CorpusSize;
+  try {
+    result = await readCorpusSize(owners, new Date().toISOString());
+  } catch (error) {
+    console.log(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    return 1;
+  }
+  const out = option("--out");
+  const markdown = option("--markdown");
+  if (out !== undefined) writeFileSync(out, `${JSON.stringify(result)}\n`);
+  if (markdown !== undefined) writeFileSync(markdown, corpusSizeMarkdown(result));
+  console.error(`size: ${result.publicActive.repos} public repositories in use, ${result.publicActive.bytes} bytes, ${result.privateActive === null ? "no read of private repositories" : `${result.privateActive.repos} private`}`);
+  return 0;
 }
 
 /**

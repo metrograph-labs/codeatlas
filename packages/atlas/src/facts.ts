@@ -4,13 +4,13 @@
  */
 import { parseSync } from "@swc/core";
 import { formulaOf, type FormulaFact } from "./formulas.ts";
-import { cloneHashes, typeHash } from "./hashes.ts";
+import { cloneHashes, statementHashes, typeHash, type StatementHash } from "./hashes.ts";
 import { lineOf, lineStarts, packageOf } from "./scan.ts";
 import { isNode, type AstNode } from "./shape.ts";
 import { tokenLines, tokensInLines } from "./tokens.ts";
 
 /** The version of the facts. A new version makes the catalog read each blob again. */
-export const FACTS_VERSION: string = "facts/6";
+export const FACTS_VERSION: string = "facts/7";
 
 export type SymbolKind = "function" | "method" | "class" | "variable" | "type" | "interface" | "enum" | "namespace";
 
@@ -47,6 +47,8 @@ export interface FunctionFact {
   readonly hashExact: string;
   readonly hashRenamed: string;
   readonly hashShape: string;
+  /** The hash and the size of each statement, for the near copies. */
+  readonly statements: readonly StatementHash[];
   /**
    * The decision points plus one, as the rule `complexity` of ESLint counts them: default values and optional chains
    * count. A nested function counts for itself, not for this one.
@@ -357,6 +359,7 @@ export function factsOf(file: string, text: string): FileFacts {
       hashExact: hashes.exact,
       hashRenamed: hashes.renamed,
       hashShape: hashes.shape,
+      statements: statementHashes([params, body]),
       cyclomatic,
       depth,
       cognitive: cognitiveOf(body),

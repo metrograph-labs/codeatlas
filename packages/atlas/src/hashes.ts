@@ -44,9 +44,23 @@ interface Streams {
   readonly renamed: string[];
   readonly exact: string[];
   readonly names: Map<string, number>;
+  /** Only for `statementHashes`: the stream of each statement. A nested statement gets a stream of its own. */
+  readonly units?: Streams[];
 }
 
-function walk(node: AstNode, inType: boolean, out: Streams): void {
+/** This function gives the stream of a node: a new one for a statement when the walk splits the statements. */
+function streamOf(node: AstNode, inList: boolean, out: Streams): Streams {
+  if (out.units === undefined || node.type === "BlockStatement" || !(inList || node.type.endsWith("Statement"))) return out;
+  const unit: Streams = { shape: [], renamed: [], exact: [], names: new Map(), units: out.units };
+  out.units.push(unit);
+  return unit;
+}
+
+/** The fields that hold a list of statements: of a block, and of a case of a `switch`. */
+const STATEMENT_LISTS: ReadonlySet<string> = new Set(["stmts", "consequent"]);
+
+function walk(node: AstNode, inType: boolean, stream: Streams, inList = false): void {
+  const out = inType ? stream : streamOf(node, inList, stream);
   const both = (token: string): void => {
     if (!inType) {
       out.shape.push(token);
@@ -106,7 +120,7 @@ function walkValue(field: string, value: unknown, inType: boolean, out: Streams)
   } else if (Array.isArray(value)) {
     both("[");
     for (const item of value) {
-      if (isNode(item)) walk(item, inType, out);
+      if (isNode(item)) walk(item, inType, out, STATEMENT_LISTS.has(field));
       else if (isWrapper(item)) walkWrapper(item, inType, out);
     }
     both("]");
@@ -133,21 +147,47 @@ function walkWrapper(value: { readonly expression: AstNode; readonly spread?: un
 
 const hex = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
-/** This function gives the three clone hashes of the parts of a function (its parameters and its body). */
-export function cloneHashes(parts: readonly unknown[]): CloneHashes {
-  const out: Streams = { shape: [], renamed: [], exact: [], names: new Map() };
+const nodesOf = (out: Streams): number => out.shape.filter((token) => token !== "[" && token !== "]").length;
+
+function walkParts(parts: readonly unknown[], out: Streams): void {
   for (const part of parts) {
     if (isNode(part)) walk(part, false, out);
     else if (Array.isArray(part)) for (const item of part) if (isNode(item)) walk(item, false, out);
   }
-  const nodes = out.shape.filter((token) => token !== "[" && token !== "]").length;
+}
+
+/** This function gives the three clone hashes of the parts of a function (its parameters and its body). */
+export function cloneHashes(parts: readonly unknown[]): CloneHashes {
+  const out: Streams = { shape: [], renamed: [], exact: [], names: new Map() };
+  walkParts(parts, out);
   return {
-    nodes,
+    nodes: nodesOf(out),
     // The same bytes as shapeOf, so the classes of codeatlas/1 and codeatlas/2 compare
     shape: hex(out.shape.join(" ")),
     renamed: hex(JSON.stringify(out.renamed)),
     exact: hex(JSON.stringify(out.exact)),
   };
+}
+
+/** One statement of a function: the hash of its own tokens, and its size in nodes. */
+export interface StatementHash {
+  readonly hash: string;
+  readonly nodes: number;
+}
+
+/**
+ * This function gives the statements of a function in source order. The first item is the head: the parameters, and
+ * the expression of an arrow function with no block. A statement that holds others, for example `if`, gives its own
+ * tokens, and then each statement in it gives an item. Thus an added statement adds one item and changes no other.
+ *
+ * Each hash reads the `renamed` tokens of its statement, with a new index of the names for each statement. Two
+ * functions with one `renamed` hash have the same list.
+ */
+export function statementHashes(parts: readonly unknown[]): StatementHash[] {
+  const units: Streams[] = [];
+  const head: Streams = { shape: [], renamed: [], exact: [], names: new Map(), units };
+  walkParts(parts, head);
+  return [head, ...units].map((unit) => ({ hash: hex(JSON.stringify(unit.renamed)).slice(0, 12), nodes: nodesOf(unit) }));
 }
 
 /** This function gives the hash of a type: its tokens with names and literals, as the `exact` level writes them. */

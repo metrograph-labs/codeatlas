@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { GH_DOWNLOAD_TIMEOUT_MS, gh } from "./gh.ts";
 
 /** The path of the trend file in the site. */
 export const TREND_PATH: string = "data/trend.json";
@@ -28,7 +29,7 @@ export interface PreviousTrendIo {
   /** This function fetches a URL. */
   readonly fetch: (url: string) => Promise<FetchReply>;
   /** This function starts the GitHub CLI with the arguments, and gives its output. */
-  readonly gh: (args: readonly string[]) => string;
+  readonly gh: (args: readonly string[]) => Promise<string>;
   /** This function writes the files of the tar file `tar` into the folder `dir`. */
   readonly untar: (tar: string, dir: string) => void;
 }
@@ -104,7 +105,7 @@ export async function previousTrend(options: PreviousTrendOptions, io: PreviousT
   }
   let runs: unknown;
   try {
-    runs = JSON.parse(io.gh(lastRunArgs(options.repository, options.workflow)));
+    runs = JSON.parse(await io.gh(lastRunArgs(options.repository, options.workflow)));
   } catch (error) {
     return { kind: "error", error: `The runs of ${options.workflow} did not read: ${firstLine(error)}` };
   }
@@ -116,7 +117,7 @@ export async function previousTrend(options: PreviousTrendOptions, io: PreviousT
   const source = `the artifact ${PAGES_ARTIFACT} of the run ${runId}`;
   const named = `The artifact ${PAGES_ARTIFACT} of the run ${runId}`;
   try {
-    io.gh(artifactArgs(options.repository, runId, options.dir));
+    await io.gh(artifactArgs(options.repository, runId, options.dir));
   } catch (error) {
     return { kind: "error", error: `The run ${runId} of ${options.workflow} has a deploy, but ${source} did not download: ${firstLine(error)}` };
   }
@@ -140,7 +141,7 @@ export async function previousTrend(options: PreviousTrendOptions, io: PreviousT
  */
 export const DEFAULT_IO: PreviousTrendIo = {
   fetch: (url) => fetch(url, { signal: AbortSignal.timeout(60_000) }),
-  gh: (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }),
+  gh: (args) => gh(args, { timeoutMs: GH_DOWNLOAD_TIMEOUT_MS }),
   untar: (tar, dir) => {
     execFileSync("tar", ["-xf", relative(dir, tar).split(sep).join("/")], { cwd: dir, stdio: ["ignore", "ignore", "pipe"] });
   },

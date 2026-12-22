@@ -29,7 +29,7 @@ function fakeIo(sites: Record<string, FetchReply | Error>, runs: string, trend?:
       if (answer instanceof Error) throw answer;
       return answer;
     },
-    gh: (args) => {
+    gh: async (args) => {
       calls.push(`gh ${args.slice(0, 2).join(" ")}`);
       if (args[1] === "list") return runs;
       // The download writes the tar file of the artifact into the folder of -D
@@ -88,7 +88,7 @@ describe("previousTrend", () => {
     const expired = fakeIo({}, '[{"databaseId":43,"event":"pull_request"},{"databaseId":42,"event":"push"}]');
     const failing: PreviousTrendIo = {
       ...expired,
-      gh: (args) => {
+      gh: async (args) => {
         if (args[1] === "list") return '[{"databaseId":43,"event":"pull_request"},{"databaseId":42,"event":"push"}]';
         // The tool gives its reason on its error output, not in the message
         throw Object.assign(new Error("Command failed: gh run download 42"), { stderr: "\nno valid artifacts found to download\nmore" });

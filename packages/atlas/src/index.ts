@@ -1,9 +1,13 @@
 export { buildAtlas, topicsOf, wordsOf, PURPOSES, TOPICS } from "./atlas.ts";
 export type { Atlas, AtlasOptions, CloneClass, Member, PurposeRow, RepoRow, SharedName } from "./atlas.ts";
+export { API_KINDS, apiKindOf, apiKinds, apiKindsMarkdown, ghFiles, kindsOfReport, shareOf, WRAP_FORMAT, wrapOf, WRAPS_REPO } from "./api-kinds.ts";
+export type { ApiFiles, ApiHome, ApiKind, ApiKindsReport, AreaKinds, KindCounts, KindTable, PackageKinds, Wrap } from "./api-kinds.ts";
 export { CHURN_DAYS, churnLogArgs, churnOfLog, churnOfRepo, isShallow } from "./churn.ts";
 export type { FileChurn } from "./churn.ts";
 export { CLONE_ARGS, cloneUrl, clonePublic, isSafeName, listArgs, originOf, ownedRepos, ownerMap, ownerOfCheckout, ownerOfRemote, ownersOption, publicNames, repoNames } from "./clone.ts";
 export type { OwnedRepo } from "./clone.ts";
+export { ATLAS_SCOPE, GH_BACKOFF, GH_DOWNLOAD_TIMEOUT_MS, GH_DURATION_METRIC, GH_TIMEOUT_MS, GH_TRIES, GH_TRIES_METRIC, GhError, gh, ghCommand, ghFault } from "./gh.ts";
+export type { GhCall, GhFault, GhOptions } from "./gh.ts";
 export { LOGINS, OWNERS, sharedNames } from "./owners.ts";
 export type { Owner } from "./owners.ts";
 export { DEFAULT_IO, FIRST_DEPLOY_EXIT, PAGES_ARTIFACT, TREND_PATH, artifactArgs, lastRunArgs, previousTrend, trendUrls } from "./previous-trend.ts";
@@ -25,6 +29,8 @@ export {
   type RemoteHead,
   type BehindRepo,
 } from "./fresh.ts";
+export { corpusSize, corpusSizeMarkdown, readCorpusSize, SIZE_QUERY, sizeArgs, sizesOf } from "./size.ts";
+export type { CorpusSize, GroupSize, RepoSize } from "./size.ts";
 export { atlasMarkdown } from "./report.ts";
 export { commitTimeOf, gitFiles, hasGeneratedHeader, headerOf, headOf, isChosen, isFileChoice, isSource, lineOf, lineStarts, linguistGenerated, maxBytesOf, packageOf, scanRepo, scanSource, FILE_CHOICES, GENERATED, GENERATED_HEADER, HEADER_BYTES, MAX_BYTES, PUBLISHED_MAX_BYTES, SKIP, SOURCE, TEST } from "./scan.ts";
 export type { Export, FileChoice, FileScan, RepoScan, Unit } from "./scan.ts";
@@ -34,7 +40,10 @@ export { buildCorpus, corpusMarkdown, corpusOfRepo, countRepo, kindOf, lineCount
 export type { Corpus, CorpusFile, FileKind, KindCount, RepoCorpus } from "./corpus.ts";
 export { calleeText, cognitiveOf, commentsOf, complexityOf, factsOf, syntaxOf, typeShapeOf, FACTS_VERSION } from "./facts.ts";
 export type { CallSiteFact, ExportFact, FileFacts, FunctionFact, GlobalFact, GlobalUse, ImportFact, ImportKind, MarkerFact, MarkerKind, SymbolFact, SymbolKind, Syntax } from "./facts.ts";
-export { cloneHashes, literalText, typeHash } from "./hashes.ts";
+export { cloneHashes, literalText, statementHashes, typeHash } from "./hashes.ts";
+export type { StatementHash } from "./hashes.ts";
+export { likenessOf, nearClones, nearCopiesOf, nearPairs, statementsOf, statementText, NEAR_MIN_LIKENESS, NEAR_MIN_STATEMENTS } from "./near.ts";
+export type { Likeness, NearCopy, NearGroupPair, NearOptions, NearPair } from "./near.ts";
 export type { CloneHashes } from "./hashes.ts";
 export { cacheOf, factsKey, factsOfRepo, treeOf } from "./blobs.ts";
 export type { BlobFacts, FactsCache, FactsLine, FileRecord, ScanCounts, TreeEntry } from "./blobs.ts";
@@ -50,8 +59,8 @@ export { agreementOf, OTHER_LIMIT } from "./agreement.ts";
 export type { AgreementFile, ConfusionCell, DraftLabel, OtherCheck, TaskAgreement } from "./agreement.ts";
 export { verdictOf } from "./verdict.ts";
 export type { PersonAnswer, TaskVerdict, TruthLabel, VerdictFile } from "./verdict.ts";
-export { homeFacts, labelsOfLine, precisionOf, raterOfText, REFERENCE_NOTE, REFERENCE_VERSION, referenceMarkdown, referenceOf, TEST_SUPPORT, MONOREPOS, moveOf, packageCallsOf, placeKey } from "./reference.ts";
-export type { FactLabel, LabelPrecision, MoveCaller, MoveKind, PrecisionFile, Rater, RaterLabel, ReferenceFile, ReferenceLabel, ReferenceTask } from "./reference.ts";
+export { categoriesOf, categoryTable, homeFacts, labelsOfLine, OTHER_RATERS_NOTE, PERSON_NOTE, precisionOf, precisionOfRater, raterOfText, REFERENCE_NOTE, REFERENCE_VERSION, referenceMarkdown, referenceOf, TEST_SUPPORT, MONOREPOS, moveOf, packageCallsOf, placeKey } from "./reference.ts";
+export type { FactLabel, LabelPair, LabelPrecision, MoveCaller, MoveKind, PrecisionFile, Rater, RaterLabel, ReferenceFile, ReferenceLabel, ReferenceTask } from "./reference.ts";
 export { AUDIT_EXPECTED, SAMPLE_PLAN, SAMPLE_VERSION, auditOf, drawSample, populationOf, sampleFile, sizedTasks } from "./sample.ts";
 export type { SampleFile, SampleItem, SizedTask, TaskTarget } from "./sample.ts";
 export { TREND_VERSION, addPoint, filterTrend, pointTotals, trendPoint } from "./trend.ts";

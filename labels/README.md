@@ -71,6 +71,36 @@ The owners of the copies are the agents that keep each repository. They read the
 - No person labeled it. The owners are agents with tests, so it is better evidence than a blind rater, but it is not a human truth set.
 - `raterOfText` reads the file as a rater, with the field `home` of each line.
 
+### The precision and the recall of each category
+
+`codeatlas categories --labels labels/owner-homes-1.jsonl --given model --truth home` gives the table of the 50 owner verdicts:
+
+| Category | Precision | Recall |
+| --- | --- | --- |
+| `none` | no item | 0 of 32: 0.00 [0.00, 0.11] |
+| `statistics` | 4 of 12: 0.33 [0.14, 0.61] | 4 of 4: 1.00 [0.51, 1.00] |
+| `random` | 4 of 8: 0.50 [0.22, 0.78] | 4 of 4: 1.00 [0.51, 1.00] |
+| `repo-structure` | 1 of 7: 0.14 [0.03, 0.51] | 1 of 3: 0.33 [0.06, 0.79] |
+| `system-io` | 0 of 5: 0.00 [0.00, 0.43] | no item |
+| `releases` | 0 of 4: 0.00 [0.00, 0.49] | no item |
+
+- The ten other categories have 1 or 2 items each. The command prints them too.
+- The recall of `none` is 0 by the choice of the sample: each function has a proposed move, so the model never gives `none`.
+- Thus the recall of this table is only for the functions with a proposed move. It is not a recall over the code.
+
+`codeatlas reference` gives the same table for each rater of the 130 items. A rater does not vote on its own figure:
+
+| Rater | Home | Purpose |
+| --- | --- | --- |
+| `a` | 65 of 71: 0.915 [0.828, 0.961] | 34 of 38: 0.895 [0.759, 0.958] |
+| `b` | 65 of 70: 0.929 [0.843, 0.969] | 34 of 36: 0.944 [0.819, 0.985] |
+| `c` | 65 of 69: 0.942 [0.860, 0.977] | 34 of 34: 1.000 [0.898, 1.000] |
+
+- These items are the ones on which the two other raters agree. No fact settled an item in this run.
+- The largest category of the home has 18 items or fewer. Most categories have 1 to 3, so their intervals are too wide for a decision.
+- A better figure needs the labels of a person. The 97 items of the audit have none yet.
+- With them, `--person person=<answers.jsonl>` puts the answers of the person first, and the same command gives the final table.
+
 ## Gaps of the map
 
 A gap is code with no allowed home. The pilot found these gaps:

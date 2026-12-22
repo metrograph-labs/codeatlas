@@ -10,6 +10,7 @@ import type { FileChurn } from "./churn.ts";
 import { CLASS_MIN_NODES, type FactsSummary, type Unread } from "./summary.ts";
 import type { FileFacts, MarkerKind } from "./facts.ts";
 import type { ManifestRecord } from "./manifests.ts";
+import { statementText } from "./near.ts";
 import type { LockfileRecord } from "./lockfiles.ts";
 import type { RoadmapRecord } from "./roadmaps.ts";
 import type { StampCheck, TemplateRecords, TemplateVersions } from "./templates.ts";
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS symbol (
   parent TEXT, line INTEGER NOT NULL, end_line INTEGER NOT NULL, exported INTEGER NOT NULL,
   is_async INTEGER, is_generator INTEGER, params INTEGER, signature TEXT, nodes INTEGER,
   hash_exact TEXT, hash_renamed TEXT, hash_shape TEXT, cyclomatic INTEGER, depth INTEGER, type_hash TEXT, cognitive INTEGER, tokens INTEGER,
+  statements TEXT,
   PRIMARY KEY (blob, qualified_name)
 );
 CREATE INDEX IF NOT EXISTS symbol_exact ON symbol(hash_exact) WHERE hash_exact IS NOT NULL;
@@ -243,7 +245,7 @@ export class Catalog {
     this.#has = this.db.prepare("SELECT 1 AS found FROM blob WHERE key = ?");
     this.#blob = this.db.prepare("INSERT INTO blob (key, oid, syntax, version, parse_error) VALUES (?, ?, ?, ?, ?)");
     this.#symbol = this.db.prepare(
-      "INSERT INTO symbol (blob, qualified_name, name, kind, parent, line, end_line, exported, is_async, is_generator, params, signature, nodes, hash_exact, hash_renamed, hash_shape, cyclomatic, depth, type_hash, cognitive, tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO symbol (blob, qualified_name, name, kind, parent, line, end_line, exported, is_async, is_generator, params, signature, nodes, hash_exact, hash_renamed, hash_shape, cyclomatic, depth, type_hash, cognitive, tokens, statements) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     this.#export = this.db.prepare('INSERT INTO "export" (blob, name, symbol, "from", type_only) VALUES (?, ?, ?, ?, ?)');
     this.#import = this.db.prepare('INSERT INTO "import" (blob, ordinal, specifier, package, kind, names, line) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -276,6 +278,7 @@ export class Catalog {
         key, s.qualifiedName, s.name, s.kind, s.parent, s.line, s.endLine, bool(s.exported),
         fn === null ? null : bool(fn.async), fn === null ? null : bool(fn.generator), fn?.params ?? null, fn?.signature ?? null, fn?.nodes ?? null,
         fn?.hashExact ?? null, fn?.hashRenamed ?? null, fn?.hashShape ?? null, fn?.cyclomatic ?? null, fn?.depth ?? null, s.typeHash, fn?.cognitive ?? null, fn?.tokens ?? null,
+        fn === null ? null : statementText(fn.statements, fn.nodes),
       );
     }
     for (const e of facts.exports) this.#export.run(key, e.name, e.symbol, e.from, bool(e.typeOnly));
@@ -578,7 +581,7 @@ export class Catalog {
  * adds each column that an older database of the same schema does not have.
  */
 const ADDED_COLUMNS: Readonly<Record<string, ColumnDefinitions>> = {
-  symbol: { cognitive: "INTEGER", tokens: "INTEGER" },
+  symbol: { cognitive: "INTEGER", tokens: "INTEGER", statements: "TEXT" },
   snapshot: { committed_at: "TEXT", indexed_at: "TEXT" },
 };
 

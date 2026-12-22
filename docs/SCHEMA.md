@@ -125,6 +125,7 @@ A declaration of a file: a function, a method, a class, a variable, a type, an i
 | `type_hash` | text | Only for a type or an interface: the hash of its members, sorted by name. |
 | `cognitive` | integer | The cognitive complexity of the body, as the rule of SonarJS 4 counts it. Only a run of `&&` adds 1, not `||` or `??`. A nested function counts for itself. Since `facts/3`. |
 | `tokens` | integer or null | The size: the tokens that start in the lines of the function. Refer to [Tokens](#tokens). Since `facts/4`. |
+| `statements` | text or null | The hash and the nodes of each statement, for the [near copies](#near-copies). Null for a function with fewer than 40 nodes or 4 statements. Since `facts/7`. |
 
 ### `export`
 
@@ -266,6 +267,7 @@ The scan starts each rule of `@mark1russell7/conventions` on the checkout of eac
 The command `codeatlas coverage` reads the coverage of the tests from the CI artifacts of each repository.
 
 - An artifact counts when its name starts with `coverage`. The template standard is the artifact `coverage` of the action `coverage`.
+- The command reads the newest 100 artifacts. If they have no such artifact of `main`, it asks for the name `coverage` only.
 - The command takes the run of the commit of the snapshot on `main`. If that run has no artifact, it takes the newest run of `main`.
 - The table `coverage_run` has the run, its commit, its artifacts, and the count of the report keys that match no file.
 - The table `coverage_file` has the statements, branches, functions and lines of each file, from `coverage-summary.json`.
@@ -382,10 +384,16 @@ The rule for `other`: if a draft puts more than 10% of the items of the task `pu
 
 No person labels the sample. Thus the reference of Layer 2 comes from facts and from three blind raters, and each figure against it is provisional.
 
-- A fact of Layer 1 settles a label first. For the home: the item has the renamed hash of an exported function of a home package, at another place. The item then has the area of that package. An item with copies in two areas gets no fact.
+- A label of a person settles an item first, when the command has the answers of a person (`--person`). Today it has none.
+- A fact of Layer 1 settles a label next. For the home: the item has the renamed hash of an exported function of a home package, at another place. The item then has the area of that package. An item with copies in two areas gets no fact.
 - Else the strict majority of the raters with a label of the item settles it, with two votes or more.
 - An item with no fact and no majority is unknown. It is not a hit or a miss.
 - The command `codeatlas reference` writes the reference (`referenceOf`) and the precision of each labeler against it (`precisionOf`).
+- It gives the precision and the recall of each category (`categoriesOf`), each with its count and its Wilson 95 % interval.
+- The precision of a category is the share of its labels that are right. The recall is the share of its items that the labeler finds.
+- A rater does not vote on its own figure (`precisionOfRater`). Its reference has the facts and the agreement of the other raters only.
+- That reference drops each item on which the other raters differ. Those items are the difficult ones, so the figure is still too high.
+- The command `codeatlas categories` gives the same table for a file whose lines have the two labels.
 - Each precision has the words "against the 3-rater majority, provisional" and a Wilson 95 % interval.
 - The file also gives the share of the hits and misses that a fact settles, and the share that the raters settle.
 - A move of code that a label proposes is a pull request to its home, and the owner of the home reviews it.
@@ -427,6 +435,20 @@ The levels make a chain. Each level forgets more than the level before it.
 | `purpose` (Layer 2) | The purpose that an agent gives. | The code. Two functions with one purpose and two shapes are a clone of purpose. |
 
 **Law of the chain.** If two symbols have one `exact` hash, they have one `renamed` hash. If they have one `renamed` hash, they have one `shape` hash. A property test examines this law over generated functions.
+
+### Near copies
+
+An added or removed statement changes each hash of a function. Thus the clone levels miss a copy with one more guard. A near copy is such a function.
+
+- Each function is the list of its statements. The first item is the head: the parameters.
+- A nested statement is an item of its own. An added `if` with one statement in it adds two items.
+- The hash of an item reads the `renamed` tokens of the statement. The index of the names starts again in each statement.
+- The likeness of two functions is the nodes of their longest common subsequence, divided by the nodes of the larger function.
+- Two functions are near copies when their likeness is 0.7 or more and their shapes differ.
+
+**Laws.** The likeness is between 0 and 1, and it is symmetric. Two functions with one `renamed` hash have one list, so their likeness is 1. The search compares only functions that share one of their rarest statements. A property test shows that it misses no pair.
+
+A scan of 22 public repositories on 2026-12-22 gave 342 pairs at 0.7, and 73 of them are between two repositories. A model read 16 pairs of the first count. In 15 of them, one function is an edit of the other. The last pair was a function with its own inner function, and the query leaves out such pairs now. No person examined this sample.
 
 ## Categories
 

@@ -89,14 +89,16 @@ export interface BehindRepo {
  * This function gives each repository with a head that the index does not have, with its wait. `timeOf` gives the
  * commit time of a head. A head with no known time fails, because a wait that the check cannot read is not a pass.
  */
-export function staleRepos(heads: readonly RemoteHead[], indexed: ReadonlyMap<string, IndexedHead>, now: string, timeOf: (repo: string, sha: string) => string | null, limit: number = FRESHNESS_HOURS): BehindRepo[] {
+export async function staleRepos(heads: readonly RemoteHead[], indexed: ReadonlyMap<string, IndexedHead>, now: string, timeOf: (repo: string, sha: string) => string | null | Promise<string | null>, limit: number = FRESHNESS_HOURS): Promise<BehindRepo[]> {
   const changed = new Set(changedRepos(heads, indexed));
-  return heads.flatMap((h): BehindRepo[] => {
-    if (h.head === null || !changed.has(h.repo)) return [];
-    const committedAt = timeOf(h.repo, h.head);
+  const behind: BehindRepo[] = [];
+  for (const h of heads) {
+    if (h.head === null || !changed.has(h.repo)) continue;
+    const committedAt = await timeOf(h.repo, h.head);
     const hours = committedAt === null ? null : (Date.parse(now) - Date.parse(committedAt)) / HOUR;
-    return [{ repo: h.repo, head: h.head, indexed: indexed.get(h.repo)?.commit ?? null, committedAt, hours, fails: hours === null || hours >= limit }];
-  });
+    behind.push({ repo: h.repo, head: h.head, indexed: indexed.get(h.repo)?.commit ?? null, committedAt, hours, fails: hours === null || hours >= limit });
+  }
+  return behind;
 }
 
 /** The delay from the commit to the index over a window of days. */
