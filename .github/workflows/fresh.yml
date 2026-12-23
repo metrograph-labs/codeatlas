@@ -69,7 +69,10 @@ jobs:
         run: node packages/atlas/src/cli.ts clone --owners --into "$RUNNER_TEMP/repos" --only "$RUNNER_TEMP/changed.txt"
       - name: Install the packages of the template
         if: steps.changed.outputs.count != '0'
-        run: pnpm install --frozen-lockfile --ignore-scripts --dir "$RUNNER_TEMP/repos/template"
+        uses: mark1russell7/template/.github/actions/pnpm-install@e925b4eafad204447aa33c6073a737e81e16be57 # main
+        with:
+          working-directory: ${{ runner.temp }}/repos/template
+          args: --frozen-lockfile --ignore-scripts
       - name: Scan into the catalog
         if: steps.changed.outputs.count != '0'
         run: |

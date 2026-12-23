@@ -16,6 +16,7 @@
  * - `codeatlas drift --db <catalog.sqlite> [--out drift.json] [--markdown drift.md] [--gate]`
  * - `codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]`
  * - `codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]`
+ * - `codeatlas outside-use [--out outside-use.json] [--markdown outside-use.md] [--repos-dir <folder>] [<name>=<path> ...]`
  * - `codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]`
  * - `codeatlas pulls --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]`
@@ -48,6 +49,8 @@
  * The command queries writes the answers of the query set of a catalog as JSON, for the site.
  * The command coverage reads the coverage artifacts of the CI of each repository into the catalog, and writes the report.
  * The command api-kinds counts the public API of each home package by kind, with the share that a procedure reaches.
+ * The command outside-use counts the outside services that the code calls and the programs that it starts, with the share
+ * that a procedure reaches. The list of repositories must have the checkout of the procedures.
  * The command size counts the repositories of the owners and the bytes of their languages, from the GitHub API.
  * The command pulls reads the open pull requests of each repository into the catalog. The command tenets writes the
  * tenet checks: the units that pass and the units that apply, of each check and each repository.
@@ -90,6 +93,7 @@ import { factsMarkdown, factsSummary, gateVerdict, type GateVerdict } from "./su
 import { clonePublic, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type OwnedRepo } from "./clone.ts";
 import { apiKinds, apiKindsMarkdown, ghFiles, type ApiKindsReport } from "./api-kinds.ts";
 import { gh } from "./gh.ts";
+import { outsideMarkdown, outsideUse, type OutsideReport } from "./outside-use.ts";
 import { corpusSizeMarkdown, readCorpusSize, type CorpusSize } from "./size.ts";
 import { DEFAULT_IO, FIRST_DEPLOY_EXIT, previousTrend } from "./previous-trend.ts";
 import { changedRepos, DELAY_DAYS, delayStats, freshMarkdown, FRESHNESS_HOURS, indexedHeads, remoteHeads, staleRepos, type FreshReport } from "./fresh.ts";
@@ -173,6 +177,7 @@ const USAGE = `Usage:
   codeatlas fan-out --db <catalog.sqlite> --prompt <version> --model <id> --budget <tokens> [--judged <a.jsonl,b.jsonl>] [--out plan.json] [--markdown plan.md]
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
+  codeatlas outside-use [--out outside-use.json] [--markdown outside-use.md] [--repos-dir <folder>] [<name>=<path> ...]
   codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]
   codeatlas pulls --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]
@@ -233,6 +238,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["prune", prune],
   ["size", size],
   ["api-kinds", apiKindsCommand],
+  ["outside-use", outsideUseCommand],
   ["planned", planned],
   ["formulas", formulas],
   ["fan-out", fanOut],
@@ -991,6 +997,31 @@ async function apiKindsCommand(argv: readonly string[]): Promise<number> {
   const functions = result.totals.function;
   notes.line(`api-kinds: ${result.packages.length} of ${result.homes} home packages, ${functions?.names ?? 0} functions, ${functions?.reached ?? 0} with a procedure, ${result.noRead.length} not read`);
   return result.packages.length === 0 ? 1 : 0;
+}
+
+/**
+ * This function counts the outside services and the programs of the checkouts. A file that did not read gets a warning,
+ * and the report names it. The command fails with no report when it has no checkout of the procedures.
+ */
+function outsideUseCommand(argv: readonly string[]): number {
+  const args = parseBuildArgs(argv, subfolders, "outside-use.json");
+  if ("error" in args) {
+    notes.line(args.error);
+    return 2;
+  }
+  let result: OutsideReport;
+  try {
+    result = outsideUse(args.repos, new Date().toISOString());
+  } catch (error) {
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    return 1;
+  }
+  for (const row of result.noRead) printer.line(`::warning::${row.repo} ${row.path} did not read: ${row.reason}`);
+  writeFileSync(args.out, `${JSON.stringify(result)}\n`);
+  if (args.markdown !== undefined) writeFileSync(args.markdown, outsideMarkdown(result));
+  const { services, programs } = result;
+  notes.line(`outside-use: ${services.count} services, ${services.reached} with a procedure, ${programs.count} programs, ${programs.reached} with a procedure, ${result.noRead.length} not read`);
+  return 0;
 }
 
 /** This function checks the ratchet of a change. A no read is not a pass, also with `--warn`. */

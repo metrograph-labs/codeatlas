@@ -88,7 +88,10 @@ jobs:
         run: node packages/atlas/src/cli.ts prune --db "$RUNNER_TEMP/catalog.sqlite" --owners
       # The scan starts "stamp --check" of the template on each repository, and the stamp imports packages of the template
       - name: Install the packages of the template
-        run: pnpm install --frozen-lockfile --ignore-scripts --dir "$RUNNER_TEMP/repos/template"
+        uses: mark1russell7/template/.github/actions/pnpm-install@e925b4eafad204447aa33c6073a737e81e16be57 # main
+        with:
+          working-directory: ${{ runner.temp }}/repos/template
+          args: --frozen-lockfile --ignore-scripts
       # The command fails when a hash breaks the law of the chain, or when it reads no repository or no function.
       # Each file that the parser cannot read gets a warning annotation with its name: a "no read" is not a pass.
       - name: Scan into the catalog
@@ -183,6 +186,28 @@ jobs:
           name: tenets
           path: ${{ runner.temp }}/tenets.json
           retention-days: 14
+          if-no-files-found: error
+      # The facts of each week, in a small artifact of their own: the size of the repositories, the kinds of the public
+      # API, and the outside services and programs of the code
+      - name: Facts of the week
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/weekly"
+          node packages/atlas/src/cli.ts size --owners --out "$RUNNER_TEMP/weekly/size.json" --markdown "$RUNNER_TEMP/size.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/size.md"
+          node packages/atlas/src/cli.ts api-kinds --out "$RUNNER_TEMP/weekly/api-kinds.json" --markdown "$RUNNER_TEMP/api-kinds.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/api-kinds.md"
+          node packages/atlas/src/cli.ts outside-use --repos-dir "$RUNNER_TEMP/repos" --out "$RUNNER_TEMP/weekly/outside-use.json" --markdown "$RUNNER_TEMP/outside-use.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/outside-use.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        with:
+          name: weekly-facts
+          path: ${{ runner.temp }}/weekly
+          retention-days: 30
           if-no-files-found: error
       # The gate of the pin age: the p90 of the repositories is at most 3 days. It runs after the save of the catalog,
       # so a fail keeps the catalog. A pull request does not change the pins of other repositories, so it skips the gate.
