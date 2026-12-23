@@ -14,6 +14,7 @@ codeatlas finds the code that many repositories write again and again. It writes
 - **Dimensions.** The dimension catalog `DIMENSIONS` gives each attribute that the atlas measures: its definition, its extractor, its unit and its measured precision. The command `dimensions` gives the value of each dimension for each function, file, repository and open pull request. A dimension counts only after a check of its precision. The package `precision` compares the values with ESLint, SonarJS, git and the TypeScript compiler. With `--coverage` it runs the tests of a sample again, with a probe in each function. The hotspot is the cognitive complexity times the churn times the part with no test.
 - **Tenet checks.** The command `tenets` counts the units of each repository that pass a quality rule, and the units that apply. The rules are for debt markers, the age of the template pin, the coverage in CI and the age of open pull requests. A failed read is not a pass. [docs/SCHEMA.md](docs/SCHEMA.md#tenet-checks) gives the format.
 - **API kinds.** The command `api-kinds` counts the public API of each home package by kind: functions, classes, interfaces, types and variables. The source is the committed API report of each package. The command gives the share of each kind and each area that has a procedure, from the manifests of the generated wraps.
+- **Outside use.** The command `outside-use` counts the outside services that the code calls and the programs that it starts. The source is the checkout of each repository, with no tests. The command gives the share of each count that a package of `@procedures` reaches. A program in a variable is in a count of its own.
 - **Catalog.** The command `catalog` writes the facts into one SQLite database, through `node:sqlite`. The workflow `Catalog` builds it each week over the public repositories, and keeps it as the cache of the next run.
 - **Topics.** The words of the names and the paths put each class into an area of the shared rigor libraries. The areas are generators, statistics, gates, test generation, chaos and load, and measures.
 
@@ -40,6 +41,7 @@ node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --ma
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
 node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kinds.md
+node packages/atlas/src/cli.ts outside-use --repos-dir <folder> --out outside-use.json --markdown outside-use.md
 node packages/atlas/src/cli.ts issues (--db catalog.sqlite | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
 node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
