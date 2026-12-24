@@ -130,6 +130,10 @@ describe("categoryFigures", () => {
 
   it("refuses the labels of a different draw", () => {
     expect(() => categoryFigures(labeled(drawCheck(population, given, "s", 12), ownCategory), given.slice(0, 5))).toThrow("The check needs the labels of its draw");
+    // The labels name each function, but one has a category that the draw does not have
+    const drawn = labeled(drawCheck(population, given, "s", 12), ownCategory);
+    const changed = given.map((label) => (label.subject === drawn.items[0]?.subject ? { ...label, category: "network-io" } : label));
+    expect(() => categoryFigures(drawn, changed)).toThrow("The check needs the labels of its draw");
   });
 });
 

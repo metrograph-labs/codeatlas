@@ -13,7 +13,7 @@ codeatlas finds the code that many repositories write again and again. It writes
 - **Formula skeletons.** For each arithmetic expression inside a function, the scan keeps its skeleton. Each operand is one token. The operators, the numbers and the members of `Math` stay. One skeleton with 3 or more arithmetic operators in two or more repositories is a lead for the owners, not a move. A stop list removes the generic forms, as a percent change.
 - **Dimensions.** The dimension catalog `DIMENSIONS` gives each attribute that the atlas measures: its definition, its extractor, its unit and its measured precision. The command `dimensions` gives the value of each dimension for each function, file, repository and open pull request. A dimension counts only after a check of its precision. The package `precision` compares the values with ESLint, SonarJS, git and the TypeScript compiler. With `--coverage` it runs the tests of a sample again, with a probe in each function. The hotspot is the cognitive complexity times the churn times the part with no test.
 - **Tenet checks.** The command `tenets` counts the units of each repository that pass a quality rule, and the units that apply. The rules are for debt markers, the age of the template pin, the coverage in CI and the age of open pull requests. A failed read is not a pass. [docs/SCHEMA.md](docs/SCHEMA.md#tenet-checks) gives the format.
-- **API kinds.** The command `api-kinds` counts the public API of each home package by kind: functions, classes, interfaces, types and variables. The source is the committed API report of each package. The command gives the share of each kind and each area that has a procedure, from the manifests of the generated wraps.
+- **API kinds.** The command `api-kinds` counts the public API of each home package by kind: functions, classes, interfaces, types and variables. The source is the committed API report of each package. The command gives the share of each kind and each area that has a procedure, from the manifests of the generated wraps. The tool `atlas.apiNames` gives the match of each declaration of one package: its procedure, or the reason of the wrap to leave it out.
 - **Outside use.** The command `outside-use` counts the outside services that the code calls and the programs that it starts. The source is the checkout of each repository, with no tests. The command gives the share of each count that a package of `@procedures` reaches. A program in a variable is in a count of its own.
 - **Catalog.** The command `catalog` writes the facts into one SQLite database, through `node:sqlite`. The workflow `Catalog` builds it each week over the public repositories, and keeps it as the cache of the next run.
 - **Topics.** The words of the names and the paths put each class into an area of the shared rigor libraries. The areas are generators, statistics, gates, test generation, chaos and load, and measures.
@@ -167,7 +167,7 @@ These repositories did not have the ratchet. Thus half of their changes to sourc
 
 ## Tools for agents
 
-An agent can ask the catalog in place of reading the code again. The tools read the catalog and change nothing, except `atlas.rescan`.
+An agent can ask the catalog in place of reading the code again. The tools change nothing, except `atlas.rescan`. Most of them read the catalog.
 
 | Tool | Answer |
 | --- | --- |
@@ -182,6 +182,8 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.findings` | The findings of one repository: the functions over the limit, and the functions that are there more than one time. |
 | `atlas.categorySample` | A check of the categories of a labeler: the same number of functions of each category, in a mixed order, with no label shown. |
 | `atlas.categoryCheck` | The precision and the recall of each category from the second labels, each with its interval and its state against the target. |
+| `atlas.apiKinds` | The public API of each home package by kind, with the share that a procedure reaches. It reads GitHub, not the catalog. |
+| `atlas.apiNames` | Each declaration of the public API of one home package, with its procedure or the reason to leave it out. |
 | `atlas.issuePlan` | The dry run of the issues of one repository, from the catalog or a checkout. It reads GitHub and writes nothing. |
 | `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
 | `atlas.ratchetHistory` | The replay of the ratchet on the last changes of local checkouts, with the share of each rule and each limit. |

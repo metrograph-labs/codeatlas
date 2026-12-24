@@ -7,6 +7,7 @@
 import { createProcedure, definePackage, type Effects, type PackageDefinition } from "@procedures/client";
 import { sql } from "kysely";
 import * as z from "zod";
+import { API_KINDS, apiDeclarations, apiKinds, ghFiles, type ApiDeclaration, type ApiKindsReport } from "./api-kinds.ts";
 import { homeOf } from "./atlas.ts";
 import { homeCandidates, type HomeCandidate } from "./candidates.ts";
 import { categoryCheck, categorySample, CategoryCheckSchema, CHECK_PLAN, CHECK_TARGET, GivenLabelSchema, type CategoryCheckResult } from "./category-check.ts";
@@ -24,7 +25,7 @@ import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
 import { tenetExport, type TenetExport } from "./tenets.ts";
 
-/** The effects of each tool: it reads the catalog and changes nothing. */
+/** The effects of a tool with no other effects: it reads the catalog and changes nothing. */
 export const CATALOG_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The effects of `atlas.rescan`: it reads a checkout and writes the catalog. A second call with no new commit changes nothing. */
@@ -35,6 +36,9 @@ export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.free
 
 /** The effects of `atlas.issuePlan`: it reads the catalog or a checkout, and the issues of GitHub. It changes nothing. */
 export const ISSUE_PLAN_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.apiKinds` and `atlas.apiNames`: they read files of public repositories on GitHub. */
+export const NETWORK_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The effects of `atlas.categoryCheck`: it calculates from its input only. */
 export const NO_EFFECTS: Effects = Object.freeze({ reads: Object.freeze([]), writes: Object.freeze([]), idempotent: true, destructive: false });
@@ -372,6 +376,55 @@ const FindingsOutput: z.ZodType<FindingsOutputValue> = z.object({
   unread: z.array(z.string()).describe("The files that the parser did not read. Their findings are not known"),
 });
 
+const KindCountsSchema = z.object({ names: z.number(), reached: z.number().describe("The names with a procedure"), exempt: z.number().describe("The names that a wrap leaves out with a reason") });
+
+const KindTableSchema = z.partialRecord(z.enum(API_KINDS), KindCountsSchema);
+
+const ApiKindsOutput: z.ZodType<ApiKindsReport> = z.object({
+  measuredAt: z.string(),
+  homes: z.number().describe("The home packages of the map, with no package of @procedures"),
+  totals: KindTableSchema,
+  areas: z.array(z.object({ area: z.string(), title: z.string(), packages: z.number(), kinds: KindTableSchema })),
+  packages: z.array(
+    z.object({
+      package: z.string(),
+      area: z.string(),
+      repo: z.string(),
+      path: z.string(),
+      entries: z.number(),
+      wrapped: z.boolean().describe("True when a generated wrap has the package"),
+      kinds: KindTableSchema,
+      unmatched: z.array(z.string()).describe("The names of a wrap that the API report does not have"),
+    }),
+  ),
+  noReport: z.array(z.string()).describe("The home packages with no API report"),
+  noRead: z.array(z.object({ repo: z.string(), path: z.string().nullable(), reason: z.string() })).describe("The reads that failed. Their packages are in no count"),
+});
+
+const ApiNamesInput = z.object({
+  package: z.string().min(1).describe("The name of a home package, for example @mark1russell7/packing"),
+  kind: z.enum(API_KINDS).optional().describe("Only the declarations of this kind"),
+  match: z.enum(["reached", "left-out", "open"]).optional().describe("reached: a procedure reaches the declaration. left-out: a wrap gives a reason. open: no wrap names it"),
+  limit: z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most declarations of the answer. The default is 50"),
+});
+
+const ApiDeclarationSchema: z.ZodType<ApiDeclaration> = z.object({
+  name: z.string(),
+  entry: z.string().describe("The first entry that exports the declaration"),
+  kind: z.enum(API_KINDS),
+  procedure: z.string().nullable().describe("The path of the procedure that reaches the declaration"),
+  leftOut: z.string().nullable().describe("The reason of the wrap to leave the declaration out"),
+});
+
+const ApiNamesOutput = z.object({
+  package: z.string(),
+  report: z.string().nullable().describe("The repository and the path of the API report. It is null for a package with no report"),
+  wrapped: z.boolean(),
+  names: z.array(ApiDeclarationSchema),
+  more: z.number().describe("The declarations that the limit leaves out"),
+  unmatched: z.array(z.string()).describe("The names of a wrap that the API report does not have"),
+});
+
 const IssuePlanInput = z.object({
   repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/).describe("The owner and the name of the repository, for example metrograph-labs/codeatlas"),
   path: z.string().min(1).optional().describe("The absolute path of a clean checkout of the repository. With no path, the findings come from the catalog"),
@@ -555,6 +608,26 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
         const limit = input.limit ?? 20;
         const findings = read?.findings ?? [];
         return { place: read?.place ?? null, findings: findings.slice(0, limit), more: Math.max(0, findings.length - limit), unread: [...(read?.unread ?? [])] };
+      })
+      .build(),
+    createProcedure()
+      .path(["atlas", "apiKinds"])
+      .input(z.object({}))
+      .output(ApiKindsOutput)
+      .meta(meta("Count the public API of each home package by kind, with the share that a procedure reaches. It makes some hundred GitHub calls", NETWORK_READ_EFFECTS))
+      .handler(async () => apiKinds(ghFiles(options.github), new Date().toISOString()))
+      .build(),
+    createProcedure()
+      .path(["atlas", "apiNames"])
+      .input(ApiNamesInput)
+      .output(ApiNamesOutput)
+      .meta(meta("Match each declaration of the public API of one home package to the procedure that reaches it", NETWORK_READ_EFFECTS))
+      .handler(async (input) => {
+        const read = await apiDeclarations(ghFiles(options.github), input.package);
+        const matchOf = (row: ApiDeclaration): string => (row.procedure !== null ? "reached" : row.leftOut !== null ? "left-out" : "open");
+        const rows = (read?.declarations ?? []).filter((row) => (input.kind === undefined || row.kind === input.kind) && (input.match === undefined || matchOf(row) === input.match));
+        const limit = input.limit ?? 50;
+        return { package: input.package, report: read === null ? null : `${read.repo}/${read.path}`, wrapped: read?.wrapped ?? false, names: rows.slice(0, limit), more: Math.max(0, rows.length - limit), unmatched: [...(read?.unmatched ?? [])] };
       })
       .build(),
     createProcedure()

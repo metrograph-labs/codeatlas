@@ -1,7 +1,7 @@
 export { buildAtlas, topicsOf, wordsOf, PURPOSES, TOPICS } from "./atlas.ts";
 export type { Atlas, AtlasOptions, CloneClass, Member, PurposeRow, RepoRow, SharedName } from "./atlas.ts";
-export { API_KINDS, apiKindOf, apiKinds, apiKindsMarkdown, ghFiles, kindsOfReport, shareOf, WRAP_FORMAT, wrapOf, WRAPS_REPO } from "./api-kinds.ts";
-export type { ApiFiles, ApiHome, ApiKind, ApiKindsReport, AreaKinds, KindCounts, KindTable, PackageKinds, Wrap } from "./api-kinds.ts";
+export { API_DURATION_METRIC, API_KINDS, API_NAMES_METRIC, apiDeclarations, apiKindOf, apiKinds, apiKindsMarkdown, ghFiles, kindsOfReport, matchOfReport, shareOf, WRAP_FORMAT, wrapOf, WRAPS_REPO } from "./api-kinds.ts";
+export type { ApiDeclaration, ApiFiles, ApiHome, ApiKind, ApiKindsReport, ApiMatch, AreaKinds, FailedRead, KindCounts, KindTable, PackageDeclarations, PackageKinds, Wrap } from "./api-kinds.ts";
 export { hostOf, outsideOfSource, programOf } from "./outside-source.ts";
 export type { FileUse } from "./outside-source.ts";
 export { OUTSIDE_DURATION_METRIC, PAGE_HOSTS, SERVICES, SERVICE_SUFFIXES, isPageHost, outsideMarkdown, outsideUse, serviceOf } from "./outside-use.ts";
