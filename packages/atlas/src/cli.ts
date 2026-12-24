@@ -10,6 +10,7 @@
  * - `codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>`
  * - `codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]`
  * - `codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]`
+ * - `codeatlas category-check --labels <labels.jsonl> (--db <catalog.sqlite> --out <check.json> | --check <check.json>)`
  * - `codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>`
  * - `codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>`
  * - `codeatlas previous-trend (--owner <owners> | --owners) --repo <name> --out <trend.json> [--workflow pages.yml]`
@@ -39,6 +40,8 @@
  *
  * The command sample draws the seeded sample of functions of `SAMPLE_PLAN` from a catalog, for the labels of Layer 2.
  * The command agreement compares two drafts of labels of the sample, and writes the kappa, the confusion and the audit.
+ * The command category-check draws the same number of functions of each category. From the second labels, it gives the
+ * precision and the recall of each category. It is the face of two procedures.
  * The command categories reads a file whose lines have two labels, and writes the precision and the recall of each category.
  * The command verdict compares the answers of the person with the audit, and writes the verdict and the labels of the truth.
  *
@@ -86,6 +89,7 @@ import {
 import { queryOf } from "./query.ts";
 import { agreementOf, type AgreementFile, type DraftLabel } from "./agreement.ts";
 import { verdictOf, type PersonAnswer } from "./verdict.ts";
+import { categoryCheckCommand } from "./category-check-cli.ts";
 import { categoriesOf, categoryTable, homeFacts, precisionOf, precisionOfRater, raterOfText, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
 import { populationOf, sampleFile, SAMPLE_PLAN, type SampleFile } from "./sample.ts";
 import { Catalog, readOnlyCatalog } from "./store.ts";
@@ -166,6 +170,8 @@ const USAGE = `Usage:
   codeatlas sample --db <catalog.sqlite> --out <sample.json>
   codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>
   codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]
+  codeatlas category-check --labels <labels.jsonl> --db <catalog.sqlite> --out <check.json> [--seed <seed>] [--size 12]
+  codeatlas category-check --labels <labels.jsonl> --check <check.json> [--out <result.json>] [--markdown <result.md>]
   codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>
   codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]
   codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>
@@ -233,6 +239,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["verdict", verdict],
   ["reference", reference],
   ["categories", categories],
+  ["category-check", categoryCheckCommand],
   ["trend", trend],
   ["drift", drift],
   ["breaks", breaks],

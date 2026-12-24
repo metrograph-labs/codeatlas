@@ -9,10 +9,11 @@
 import { basename } from "node:path";
 import { diagnostics } from "@mark1russell7/otel-ts/log";
 import { wilson } from "@mark1russell7/rigor-statistics";
-import { SpanStatusCode, context, metrics, trace, type Span } from "@opentelemetry/api";
+import { context, metrics, trace, type Span } from "@opentelemetry/api";
 import { originOf } from "./clone.ts";
 import { ATLAS_SCOPE } from "./gh.ts";
 import { compareRatchet, crossedOf, git, RATCHET_LIMITS, RATCHET_VERSION, readChange, type ChangeRead, type RatchetComparison } from "./ratchet.ts";
+import { spanOf } from "./span.ts";
 import { RATCHET_DIMENSIONS, type RatchetDimension, type RatchetValues } from "./ratchet-function.ts";
 
 /** The version of the record of a replay. */
@@ -202,18 +203,11 @@ async function replay(root: string, options: RatchetHistoryOptions, tally: Tally
 async function spanOfReplay(root: string, options: RatchetHistoryOptions, tally: Tally): Promise<HistoryRepo> {
   const duration = metrics.getMeter(ATLAS_SCOPE).createHistogram(HISTORY_DURATION_METRIC, { unit: "s", description: "The duration of the replay of the ratchet on one repository." });
   const started = performance.now();
-  return await trace.getTracer(ATLAS_SCOPE).startActiveSpan("codeatlas.ratchet.history", async (span) => {
-    try {
-      return await replay(root, options, tally, span);
-    } catch (error) {
-      span.setAttribute("error.type", error instanceof Error ? error.name : "_OTHER");
-      span.setStatus({ code: SpanStatusCode.ERROR, message: messageOf(error) });
-      throw error;
-    } finally {
-      span.end();
-      duration.record((performance.now() - started) / 1000);
-    }
-  });
+  try {
+    return await spanOf("codeatlas.ratchet.history", async (span) => await replay(root, options, tally, span));
+  } finally {
+    duration.record((performance.now() - started) / 1000);
+  }
 }
 
 /**

@@ -422,6 +422,9 @@ No person labels the sample. Thus the reference of Layer 2 comes from facts and 
 - A rater does not vote on its own figure (`precisionOfRater`). Its reference has the facts and the agreement of the other raters only.
 - That reference drops each item on which the other raters differ. Those items are the difficult ones, so the figure is still too high.
 - The command `codeatlas categories` gives the same table for a file whose lines have the two labels.
+- The command `codeatlas category-check` draws the same number of functions of each category of a labeler. It then gives the figures from the second labels.
+- The recall of such a draw has the weight of each category (`recallOf`). A category with fewer than 10 checked items has no read.
+- A check names the source of each second label. A label of a person replaces it.
 - Each precision has the words "against the 3-rater majority, provisional" and a Wilson 95 % interval.
 - The file also gives the share of the hits and misses that a fact settles, and the share that the raters settle.
 - A move of code that a label proposes is a pull request to its home, and the owner of the home reviews it.

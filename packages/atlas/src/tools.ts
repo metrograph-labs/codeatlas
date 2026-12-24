@@ -9,6 +9,7 @@ import { sql } from "kysely";
 import * as z from "zod";
 import { homeOf } from "./atlas.ts";
 import { homeCandidates, type HomeCandidate } from "./candidates.ts";
+import { categoryCheck, categorySample, CategoryCheckSchema, CHECK_PLAN, CHECK_TARGET, GivenLabelSchema, type CategoryCheckResult } from "./category-check.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
@@ -34,6 +35,9 @@ export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.free
 
 /** The effects of `atlas.issuePlan`: it reads the catalog or a checkout, and the issues of GitHub. It changes nothing. */
 export const ISSUE_PLAN_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.categoryCheck`: it calculates from its input only. */
+export const NO_EFFECTS: Effects = Object.freeze({ reads: Object.freeze([]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The most rows that one answer of a tool gives. A larger answer costs the tokens of the agent. */
 export const TOOL_ROW_LIMIT = 200;
@@ -309,6 +313,31 @@ const FindingsInput = z.object({
   limit: z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most findings to give. The default is 20"),
 });
 
+const CategorySampleInput = z.object({
+  labels: z.array(GivenLabelSchema).min(1).describe("The labels of the labeler: one category for each function"),
+  seed: z.string().min(1).default(CHECK_PLAN.seed),
+  size: z.number().int().min(1).default(CHECK_PLAN.size).describe("The most functions of one category"),
+});
+
+const CategoryCheckInput = z.object({
+  check: CategoryCheckSchema.describe("The drawn functions with the second labels"),
+  labels: z.array(GivenLabelSchema).min(1).describe("The labels of the labeler that the draw used"),
+  target: z.number().min(0).max(1).default(CHECK_TARGET).describe("The precision that each category needs"),
+});
+
+const CheckShareOutput = z.object({ value: z.number().nullable().describe("It is null when there is no read"), low: z.number(), high: z.number() });
+
+const CategoryCheckOutput: z.ZodType<CategoryCheckResult> = z.object({
+  version: z.string(),
+  target: z.number(),
+  frame: z.number().describe("The functions that the draw can take"),
+  checked: z.number(),
+  byPerson: z.number().describe("The items that a person settles. With 0, each figure is provisional"),
+  open: z.number().describe("The items with no second label"),
+  right: CheckShareOutput.describe("The share of the functions with the right category, with the weight of each category"),
+  categories: z.array(z.object({ category: z.string(), frame: z.number(), checked: z.number(), right: z.number(), precision: CheckShareOutput, recall: CheckShareOutput, state: z.enum(["pass", "fail", "open", "no-read"]) })),
+});
+
 const FanOutInput = z.object({
   prompt: z.string().min(1).describe("The version of the prompt, for example purpose-home/1"),
   model: z.string().min(1).describe("The id of the model"),
@@ -559,6 +588,20 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(ImportersOutput)
       .meta(meta("Give each import of a specifier in all repositories, test files included"))
       .handler(async (input) => ({ importers: (await importersOf(q, input.specifier)).slice(0, TOOL_ROW_LIMIT) }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "categorySample"])
+      .input(CategorySampleInput)
+      .output(CategoryCheckSchema)
+      .meta(meta("Draw a check of the categories of a labeler: the same number of functions of each category, with no label shown"))
+      .handler(async (input) => categorySample(q, input.labels, input.seed, input.size))
+      .build(),
+    createProcedure()
+      .path(["atlas", "categoryCheck"])
+      .input(CategoryCheckInput)
+      .output(CategoryCheckOutput)
+      .meta(meta("Give the precision and the recall of each category of a labeler from a check, with the weight of each category", NO_EFFECTS))
+      .handler(async (input) => categoryCheck(input.check, input.labels, input.target))
       .build(),
     createProcedure()
       .path(["atlas", "fanOut"])

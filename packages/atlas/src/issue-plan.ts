@@ -4,7 +4,7 @@
  * and the procedure `atlas.issuePlan` both use it.
  */
 import { diagnostics } from "@mark1russell7/otel-ts/log";
-import { SpanStatusCode, metrics, trace, type Span } from "@opentelemetry/api";
+import { metrics } from "@opentelemetry/api";
 import { factsOfRepo, treeOf } from "./blobs.ts";
 import { ownerOfCheckout } from "./clone.ts";
 import { FACTS_VERSION } from "./facts.ts";
@@ -12,6 +12,7 @@ import { ATLAS_SCOPE, gh, type GhCall } from "./gh.ts";
 import { findingPrecision, findingsOfRepo, issuesOf, NEW_ISSUES_LIMIT, planIssues, type FindingPrecision, type FindingsRead, type IssuePlan } from "./issues.ts";
 import { queryOf } from "./query.ts";
 import { commitTimeOf, headOf } from "./scan.ts";
+import { spanOf } from "./span.ts";
 import { Catalog } from "./store.ts";
 
 const diagnostic = diagnostics(ATLAS_SCOPE);
@@ -30,21 +31,6 @@ export interface IssueDryRun extends IssuePlan {
   readonly findings: number;
   /** The precision of each kind of finding, from the verdicts of the owner. */
   readonly precision: readonly FindingPrecision[];
-}
-
-/** This function starts a span, and it gives an error of `work` to the span. */
-async function spanOf<T>(name: string, work: (span: Span) => Promise<T>): Promise<T> {
-  return await trace.getTracer(ATLAS_SCOPE).startActiveSpan(name, async (span) => {
-    try {
-      return await work(span);
-    } catch (error) {
-      span.setAttribute("error.type", error instanceof Error ? error.name : "_OTHER");
-      span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : String(error) });
-      throw error;
-    } finally {
-      span.end();
-    }
-  });
 }
 
 /**

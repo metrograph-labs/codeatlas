@@ -180,6 +180,8 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.homes` | The functions outside their homes of the map of homes. |
 | `atlas.importers` | Each import of a specifier. |
 | `atlas.findings` | The findings of one repository: the functions over the limit, and the functions that are there more than one time. |
+| `atlas.categorySample` | A check of the categories of a labeler: the same number of functions of each category, in a mixed order, with no label shown. |
+| `atlas.categoryCheck` | The precision and the recall of each category from the second labels, each with its interval and its state against the target. |
 | `atlas.issuePlan` | The dry run of the issues of one repository, from the catalog or a checkout. It reads GitHub and writes nothing. |
 | `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
 | `atlas.ratchetHistory` | The replay of the ratchet on the last changes of local checkouts, with the share of each rule and each limit. |

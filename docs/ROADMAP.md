@@ -28,7 +28,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
 | CA23 | in progress: `labels/README.md` has the first entry. It names the task with the most volume, and the rule that comes next | P2 | The automation ledger: each month, the judgment task with the most volume goes into the parser |
-| CA12 | in progress: the commands `reference` and `categories` give the precision and the recall of each category. An owner sample of 50 gives a home precision of 0.28. The 97 labels of a person are next | P1 | A hand-labeled sample, for the precision and recall of each judgment category |
+| CA12 | in progress: the commands `reference` and `categories` give the precision and the recall of each category. An owner sample of 50 gives a home precision of 0.28. The command `category-check` draws the same number of functions of each category. An agent labeled the 146 functions of `labels/purpose-check-1.json`: the share with the right category is 0.84 [0.71, 0.90], provisional. The labels of a person are next | P1 | A hand-labeled sample, for the precision and recall of each judgment category |
 
 ## Done
 
