@@ -169,9 +169,12 @@ export {
 export type { DriftState, PinAgeOptions, PinAges, PinDrift, PinFreshness, PinLag, PinLags, RepoPinAge, StaleRepo, StampCheck, StampFileCheck, StampFreshness, TemplateChange, TemplateVersion, TemplateVersions, RepoDrift, TemplateDrift, TemplateFileRecord, TemplatePin, TemplateRecords } from "./templates.ts";
 export { CONVENTIONS_VERSION, INSTALL_RULES, conventionsBreaks, conventionsCheckOfRepo, conventionsMarkdown } from "./conventions.ts";
 export type { ConventionsBreak, ConventionsBreaks, ConventionsCheck, ConventionsRule, RuleBreaks, RuleStatus } from "./conventions.ts";
-export { ISSUE_LABEL, ISSUE_STEPS_METRIC, ISSUE_VERDICTS, ISSUES_READ_LIMIT, NEW_ISSUES_LIMIT, applyIssues, complexFindings, findingPrecision, findingsOfRepo, issueBody, issuesOf, markOfBody, planIssues, stepCalls, verdictLabel, verdictOfLabels } from "./issues.ts";
-export type { AtlasIssue, Finding, FindingPlace, FindingPrecision, FindingsRead, IssuePlan, IssueStep, IssueVerdict } from "./issues.ts";
-export { issuesMarkdown, scanFindings } from "./issues-cli.ts";
+export { ISSUE_LABEL, ISSUE_STEPS_METRIC, ISSUE_VERDICTS, ISSUES_READ_LIMIT, NEW_ISSUES_LIMIT, applyIssues, complexFindings, findingPrecision, findingsOfRepo, inTurns, issueBody, issuesOf, markOfBody, planIssues, stepCalls, verdictLabel, verdictOfLabels } from "./issues.ts";
+export type { AtlasIssue, Finding, FindingPlace, FindingPrecision, FindingSpot, FindingsRead, IssuePlan, IssueStep, IssueVerdict } from "./issues.ts";
+export { COPIED_KIND, COPIED_LIMIT, copiedFindings } from "./copied-findings.ts";
+export { PLANNED_STEPS_METRIC, PLAN_DURATION_METRIC, planOfFindings, scanFindings } from "./issue-plan.ts";
+export type { IssueDryRun } from "./issue-plan.ts";
+export { issuesMarkdown } from "./issues-cli.ts";
 export type { IssuesResult } from "./issues-cli.ts";
 export { CI_BASE_VARIABLE, defaultBase } from "./ratchet-base.ts";
 export type { GitCall } from "./ratchet-base.ts";

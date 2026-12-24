@@ -10,6 +10,7 @@
 import { wilson } from "@mark1russell7/rigor-statistics";
 import { SpanStatusCode, metrics, trace } from "@opentelemetry/api";
 import * as z from "zod";
+import { copiedFindings } from "./copied-findings.ts";
 import { codeIndex, type CodeIndex } from "./dimensions.ts";
 import { ATLAS_SCOPE, gh, type GhCall } from "./gh.ts";
 import type { CatalogQuery } from "./query.ts";
@@ -34,6 +35,13 @@ export const ISSUES_READ_LIMIT: number = 1000;
 /** The metric that counts the steps on the issues, by the kind of the step. */
 export const ISSUE_STEPS_METRIC: string = "codeatlas.issues.steps";
 
+/** One place of a function in the files of a repository. */
+export interface FindingSpot {
+  readonly path: string;
+  readonly line: number;
+  readonly endLine: number;
+}
+
 /** One finding of a repository. */
 export interface Finding {
   /** The kind and the subject, with no line and no value, so an edit does not change it: `complex-function:<path>#<name>`. */
@@ -45,6 +53,8 @@ export interface Finding {
   readonly endLine: number;
   readonly value: number;
   readonly limit: number;
+  /** Each place of a finding with more than one place, the place of the finding first. */
+  readonly places?: readonly FindingSpot[] | undefined;
 }
 
 /** One issue of GitHub, as `gh issue list` gives it. */
@@ -107,6 +117,8 @@ interface Mark {
   readonly key: string;
   readonly value: number;
   readonly state: MarkState;
+  /** The files of a finding with more than one place. */
+  readonly paths?: readonly string[] | undefined;
 }
 
 const MARK = /<!-- codeatlas-finding (\S+) -->/;
@@ -114,7 +126,7 @@ const MARK = /<!-- codeatlas-finding (\S+) -->/;
 /** The mark is in base64url, so a name with `-->` in it cannot end the comment. */
 const markOf = (mark: Mark): string => `<!-- codeatlas-finding ${Buffer.from(JSON.stringify(mark)).toString("base64url")} -->`;
 
-const MarkShape: z.ZodType<Mark> = z.object({ key: z.string(), value: z.number(), state: z.enum(["found", "gone"]) });
+const MarkShape: z.ZodType<Mark> = z.object({ key: z.string(), value: z.number(), state: z.enum(["found", "gone"]), paths: z.array(z.string()).optional() });
 
 /** This function reads the mark of the body of an issue. A body with no mark is an issue of a person. */
 export function markOfBody(body: string): Mark | undefined {
@@ -131,26 +143,54 @@ export function markOfBody(body: string): Mark | undefined {
 /** This function puts a text in a code span. A name with a backtick gets a longer fence. */
 const code = (text: string): string => (text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``);
 
+/** This function gives the link to a place at the commit. */
+function linkOf(spot: FindingSpot, place: FindingPlace): string {
+  const path = spot.path.split("/").map(encodeURIComponent).join("/");
+  return `[${code(`${spot.path}:${spot.line}`)}](https://github.com/${place.owner}/${place.repo}/blob/${place.commit}/${path}#L${spot.line}-L${spot.endLine})`;
+}
+
+/** This function gives the lines that tell what the finding is. */
+function claimOf(finding: Finding, place: FindingPlace): string[] {
+  const { places } = finding;
+  if (places === undefined) return [`The function at ${linkOf(finding, place)} has a cognitive complexity of ${finding.value}. The limit is ${finding.limit}.`, "", "Smaller functions with one task each make it easier to read and to test."];
+  return [
+    `This function is in ${places.length} places with the same code:`,
+    "",
+    ...places.map((spot) => `- ${linkOf(spot, place)}`),
+    "",
+    "With one shared function, a repair changes all the places. A copy can use a name of its own file. Compare these names before you join the copies.",
+  ];
+}
+
 /** This function writes the body of the issue of a finding. It names only the repository of the issue. */
 export function issueBody(finding: Finding, place: FindingPlace): string {
-  const path = finding.path.split("/").map(encodeURIComponent).join("/");
-  const link = `https://github.com/${place.owner}/${place.repo}/blob/${place.commit}/${path}#L${finding.line}-L${finding.endLine}`;
   return [
-    `The function at [${code(`${finding.path}:${finding.line}`)}](${link}) has a cognitive complexity of ${finding.value}. The limit is ${finding.limit}.`,
-    "",
-    "Smaller functions with one task each make it easier to read and to test.",
+    ...claimOf(finding, place),
     "",
     "Give your verdict with one of these labels:",
     "",
-    `- ${code(verdictLabel("fix"))}: the finding is right, and the function gets a change. The issue closes when the function is at the limit.`,
+    `- ${code(verdictLabel("fix"))}: the finding is right, and the function gets a change. The issue closes when the finding is gone.`,
     `- ${code(verdictLabel("fine"))}: the finding is right, and the function stays as it is.`,
     `- ${code(verdictLabel("wrong"))}: this is not a problem.`,
     "",
     "The [atlas](https://github.com/metrograph-labs/codeatlas) keeps this text current. Write your notes in a comment.",
     "",
-    markOf({ key: finding.key, value: finding.value, state: "found" }),
+    markOf({ key: finding.key, value: finding.value, state: "found", paths: pathsOf(finding) }),
     "",
   ].join("\n");
+}
+
+/** This function gives the files of a finding with more than one place, each one time. */
+const pathsOf = (finding: Finding): string[] | undefined => (finding.places === undefined ? undefined : [...new Set(finding.places.map((spot) => spot.path))]);
+
+/** This function tells if an issue has the value, the title and the files of its finding. */
+const inStep = (issue: AtlasIssue, mark: Mark, finding: Finding): boolean =>
+  mark.value === finding.value && issue.title === finding.title && JSON.stringify(mark.paths) === JSON.stringify(pathsOf(finding));
+
+/** This function tells if the parser did not read a file of the finding of an issue. */
+function isUnread(mark: Mark, unread: readonly string[]): boolean {
+  const subject = mark.key.slice(mark.key.indexOf(":") + 1);
+  return unread.some((path) => mark.paths?.includes(path) ?? subject.startsWith(`${path}#`));
 }
 
 /** This function gives the verdict of the labels of an issue. Two different verdicts are no verdict. */
@@ -172,7 +212,7 @@ function stepOf(issue: AtlasIssue, mark: Mark, finding: Finding | undefined, pla
     return { kind: "close", key, number: issue.number, body: gone(issue.body, mark), reason: "completed", comment: `The finding is not there at the commit ${place.commit}.` };
   }
   const text = { title: finding.title, body: issueBody(finding, place) };
-  if (issue.open) return mark.value === finding.value && issue.title === finding.title ? undefined : { kind: "update", key, number: issue.number, ...text };
+  if (issue.open) return inStep(issue, mark, finding) ? undefined : { kind: "update", key, number: issue.number, ...text };
   // A person closed it, or the verdict refused it. Only an issue that the atlas closed opens again
   return mark.state === "gone" && !refused ? { kind: "reopen", key, number: issue.number, ...text } : undefined;
 }
@@ -180,7 +220,7 @@ function stepOf(issue: AtlasIssue, mark: Mark, finding: Finding | undefined, pla
 /**
  * This function gives the steps that bring the issues of a repository in step with its findings. `findings` are all the
  * findings of the repository, the most important first. An issue with no mark is not an issue of the atlas, so it stays.
- * An issue of a file in `unread` has no finding to compare, so it does not close.
+ * An issue of a file in `unread` has no full finding to compare. Thus it does not change, but a verdict closes it.
  */
 export function planIssues(findings: readonly Finding[], issues: readonly AtlasIssue[], place: FindingPlace, limit: number = NEW_ISSUES_LIMIT, unread: readonly string[] = []): IssuePlan {
   const byKey = new Map(findings.map((finding) => [finding.key, finding]));
@@ -198,7 +238,8 @@ export function planIssues(findings: readonly Finding[], issues: readonly AtlasI
     }
     first.set(mark.key, issue.number);
     const step = stepOf(issue, mark, byKey.get(mark.key), place);
-    if (step?.kind === "close" && step.reason === "completed" && unread.some((path) => mark.key.startsWith(`complex-function:${path}#`))) noRead.push(issue.number);
+    const fromFindings = step?.kind === "update" || (step?.kind === "close" && step.reason === "completed");
+    if (fromFindings && isUnread(mark, unread)) noRead.push(issue.number);
     else if (step !== undefined) steps.push(step);
   }
   const fresh = findings.filter((finding) => !first.has(finding.key));
@@ -297,12 +338,23 @@ export async function applyIssues(slug: string, steps: readonly IssueStep[], cal
   });
 }
 
-/** The findings of one repository of the catalog with their place, or null when the catalog has no read of it. */
+/** This function takes the first item of each list, then the second of each list, to the end of the longest list. */
+export function inTurns<T>(lists: readonly (readonly T[])[]): T[] {
+  return lists
+    .flatMap((list, at) => list.map((item, rank) => ({ item, rank, at })))
+    .sort((a, b) => a.rank - b.rank || a.at - b.at)
+    .map(({ item }) => item);
+}
+
+/**
+ * The findings of one repository of the catalog with their place. The kinds take turns, so the first kind does not hold
+ * back the second one under the limit of new issues. The value is null when the catalog has no read of the repository.
+ */
 export async function findingsOfRepo(q: CatalogQuery, repo: string, owner: string): Promise<FindingsRead | null> {
   const snapshot = await q.selectFrom("current_snapshot").select("commit").where("repo", "=", repo).executeTakeFirst();
   const commit = snapshot?.commit ?? null;
   // With no snapshot, no finding is there. That is no read, and not a fix, so the issues must not close
   if (commit === null) return null;
   const unread = await q.selectFrom("current_file as f").innerJoin("blob as b", "b.key", "f.blob").select("f.path as path").where("f.repo", "=", repo).where("b.parse_error", "is not", null).orderBy("f.path").execute();
-  return { place: { owner, repo, commit }, findings: complexFindings(await codeIndex(q), repo), unread: unread.map((file) => file.path) };
+  return { place: { owner, repo, commit }, findings: inTurns([complexFindings(await codeIndex(q), repo), await copiedFindings(q, repo)]), unread: unread.map((file) => file.path) };
 }

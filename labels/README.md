@@ -21,6 +21,7 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | `formulas-1.jsonl` | The owner verdicts of the formula leads (CA15): the hash of the class, the verdict, the reason and the day. |
 | `debt-markers-1.jsonl` | The verdict on each of the 70 hits of the debt marker rule in 9 npm packages. The rows have no text of the comments. |
 | `pull-age-1.jsonl` | The check of 40 pull requests older than 7 days against the REST API of GitHub. |
+| `copied-1.jsonl` | The verdict of an agent on each of the 63 copied functions of 18 public repositories (CA22). The field `by` tells who gave the verdict. The field `person` is empty until a person checks the row. |
 | `ratchet-history-1.json` | The replay of the ratchet on the last 40 changes of each of 8 public repositories (2026-12-24). It is a measurement and has no label. A test compares its version and its limits with the code. |
 | `pilot-1.jsonl` | The labels of the first pilot of Layer 2 (CA13): 172 functions of `otel-ts`, `page-lifecycle-tracker` and `ste-lint`, from one blind model. |
 
@@ -245,6 +246,17 @@ The command `codeatlas formulas` gives the classes of formula skeletons. The fir
 - The first round has 7 right, 17 partial and 6 wrong verdicts. The copy precision is 24 of 30: 0.800 [0.627, 0.905]. The home precision is 7 of 24: 0.292 [0.149, 0.492]. Thus the copies are real, and the choice of the home is the weak part.
 - Each run gives the recall of `finds-1.jsonl` at the floors 2 and 3. Thus a change of the scan shows as a gain or a loss.
 - The scan costs no model tokens. The report gives the tokens for each right move.
+
+## The precision of the copied functions (CA22)
+
+The finding `copied-function` is a function that one repository has more than one time, with the same exact hash. `copied-1.jsonl` has a verdict on each finding in 18 public repositories, each at its commit of 2026-12-24.
+
+- An agent read each function and the comments at each place. It is not a person.
+- The verdicts are the ones of the issues: `fix` 40, `fine` 21 and `wrong` 2. The verdicts fix and fine are right: 61 of 63, 0.968 [0.891, 0.991].
+- The first scan had 85 findings. 22 of them were callbacks with no name, and their key changes with each edit around them. Thus the rule leaves them out. The same data made this rule, so the figure is in-sample.
+- One wrong finding is two functions with the same text that call a different local function. The exact hash does not see this. The issue tells the owner to compare such names.
+- The other wrong finding is a file of old copies. A test compares them with the function that replaced them.
+- Most `fine` rows are closures over the state of their file, or copies by choice, for example a reference evaluator that the tests compare with the fast one.
 
 ## The precision of the tenet checks
 

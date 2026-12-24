@@ -68,16 +68,24 @@ The command `previous-trend` reads the trend of the last deploy. It reads the Pa
 
 ## The findings as issues
 
-The command `issues` prints the steps that bring the issues of a repository in step with its findings. It writes on GitHub only with `--apply`. The first kind of finding is a function with a cognitive complexity over 15.
+The command `issues` prints the steps that bring the issues of a repository in step with its findings. It writes on GitHub only with `--apply`. There are two kinds of findings:
+
+- `complex-function`: a function with a cognitive complexity over 15.
+- `copied-function`: a function that is in the repository more than one time, with the same code. Tests, generated files, small functions and callbacks with no name do not count.
+
+An agent labeled the 63 copied functions of 18 public repositories: 61 are right, 0.968 [0.891, 0.991]. The rule for callbacks came from the same data, and no person checked the labels. Thus this figure is provisional. The labels are in `labels/copied-1.jsonl`.
+
+The rules of the issues:
 
 - A finding has one issue. Its key is the kind, the path and the name, so an edit does not make a second issue. A rename or a move of the function closes the issue and makes a new one.
-- A run makes one new issue at most, for the most complex function. The option `--limit` changes this.
+- A run makes one new issue at most. The two kinds take turns, the most important finding of each kind first. The option `--limit` changes the number.
 - The issue gets a new text when the value changes. It closes when the finding is gone, and it opens again when the finding comes back.
 - The owner gives a verdict with the label `atlas:fix`, `atlas:fine` or `atlas:wrong`. A finding with the verdict fine or wrong closes, and it does not come back.
 - An issue that a person closed stays closed. An issue with no mark of the atlas does not change.
 - The output has the precision of each kind of finding: the verdicts fix and fine count as right.
 - With no snapshot of the repository in the catalog, the command stops, and no issue closes.
-- An issue of a file that did not parse stays open, because no read is not a fix.
+- An issue of a file that did not parse stays as it is, because no read is not a fix.
+- The text of an issue names only its own repository. A copy in another repository is not a finding.
 
 With `--root`, the command scans one clean checkout and needs no catalog. Thus a repository keeps its own issues in step in its own CI. It uses its own token, and no personal token. The action `metrograph-labs/codeatlas/.github/actions/findings` does this. Without `apply: "true"`, it only shows the steps in the summary of the job. With it, the step stops on each branch that is not the default branch.
 
@@ -171,7 +179,8 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.fanOut` | The next model judgments under a budget of tokens. It starts no model. |
 | `atlas.homes` | The functions outside their homes of the map of homes. |
 | `atlas.importers` | Each import of a specifier. |
-| `atlas.findings` | The functions of one repository that are over the limit, the most complex first. |
+| `atlas.findings` | The findings of one repository: the functions over the limit, and the functions that are there more than one time. |
+| `atlas.issuePlan` | The dry run of the issues of one repository, from the catalog or a checkout. It reads GitHub and writes nothing. |
 | `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
 | `atlas.ratchetHistory` | The replay of the ratchet on the last changes of local checkouts, with the share of each rule and each limit. |
 | `atlas.tenets` | The tenet checks: the units that pass and the units that apply, of each repository. |

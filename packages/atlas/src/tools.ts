@@ -12,7 +12,9 @@ import { homeCandidates, type HomeCandidate } from "./candidates.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
-import { findingsOfRepo, type Finding, type FindingPlace } from "./issues.ts";
+import type { GhCall } from "./gh.ts";
+import { planOfFindings, scanFindings, type IssueDryRun } from "./issue-plan.ts";
+import { findingsOfRepo, ISSUES_READ_LIMIT, type Finding, type FindingPlace, type IssueStep } from "./issues.ts";
 import { fanOutPlan } from "./fan-out.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { HISTORY_RULES, ratchetHistory, type RatchetHistory } from "./ratchet-history.ts";
@@ -28,6 +30,9 @@ export const CATALOG_WRITE_EFFECTS: Effects = Object.freeze({ reads: Object.free
 
 /** The effects of `atlas.ratchet`: it reads a checkout with git and changes nothing. */
 export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["fs"]), writes: Object.freeze([]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.issuePlan`: it reads the catalog or a checkout, and the issues of GitHub. It changes nothing. */
+export const ISSUE_PLAN_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The most rows that one answer of a tool gives. A larger answer costs the tokens of the agent. */
 export const TOOL_ROW_LIMIT = 200;
@@ -332,9 +337,33 @@ interface FindingsOutputValue {
 
 const FindingsOutput: z.ZodType<FindingsOutputValue> = z.object({
   place: z.object({ owner: z.string(), repo: z.string(), commit: z.string() }).nullable().describe("It is null when the catalog has no read of the repository"),
-  findings: z.array(z.object({ key: z.string(), kind: z.string(), title: z.string(), path: z.string(), line: z.number(), endLine: z.number(), value: z.number(), limit: z.number() })),
+  findings: z.array(z.object({ key: z.string(), kind: z.string(), title: z.string(), path: z.string(), line: z.number(), endLine: z.number(), value: z.number(), limit: z.number(), places: z.array(z.object({ path: z.string(), line: z.number(), endLine: z.number() })).optional().describe("Each place of a function that is there more than one time") })),
   more: z.number().describe("The findings that the limit leaves out"),
   unread: z.array(z.string()).describe("The files that the parser did not read. Their findings are not known"),
+});
+
+const IssuePlanInput = z.object({
+  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/).describe("The owner and the name of the repository, for example metrograph-labs/codeatlas"),
+  path: z.string().min(1).optional().describe("The absolute path of a clean checkout of the repository. With no path, the findings come from the catalog"),
+  limit: z.number().int().min(0).max(TOOL_ROW_LIMIT).optional().describe("The most new issues of the plan. The default is 1"),
+});
+
+const issueText = { key: z.string(), title: z.string(), body: z.string() };
+
+const IssueSteps: z.ZodType<IssueStep> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("create"), ...issueText }),
+  z.object({ kind: z.enum(["update", "reopen"]), number: z.number(), ...issueText }),
+  z.object({ kind: z.literal("close"), key: z.string(), number: z.number(), body: z.string(), reason: z.enum(["completed", "not planned"]), comment: z.string() }),
+]);
+
+const IssuePlanOutput: z.ZodType<IssueDryRun> = z.object({
+  repo: z.string(),
+  commit: z.string(),
+  findings: z.number(),
+  steps: z.array(IssueSteps).describe(`The steps that bring the issues in step with the findings. The tool does not do them. It reads at most ${ISSUES_READ_LIMIT} issues`),
+  waiting: z.number().describe("The findings with no issue that the limit leaves out"),
+  noRead: z.array(z.number()).describe("The open issues of a file that the parser did not read. They stay as they are"),
+  precision: z.array(z.object({ kind: z.string(), right: z.number(), judged: z.number(), precision: z.number().nullable(), low: z.number().nullable() })).describe("The verdicts of the owner on each kind of finding"),
 });
 
 const RatchetInput = z.object({
@@ -407,6 +436,8 @@ const RatchetHistoryOutput: z.ZodType<RatchetHistory> = z.object({
 export interface AtlasToolsOptions {
   /** A catalog that the tools can write. With it, the package has `atlas.rescan`. */
   readonly writable?: Catalog | undefined;
+  /** The call of the GitHub CLI. The default is `gh`. */
+  readonly github?: GhCall | undefined;
 }
 
 /** This function gives the package of the tools over the catalog that `q` reads. */
@@ -488,12 +519,23 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .path(["atlas", "findings"])
       .input(FindingsInput)
       .output(FindingsOutput)
-      .meta(meta("Give the findings of one repository, the most important first: the functions that are over the limit of the cognitive complexity"))
+      .meta(meta("Give the findings of one repository, the most important first: the functions over the limit of the cognitive complexity, and the functions that are there more than one time with the same code"))
       .handler(async (input) => {
         const read = await findingsOfRepo(q, input.repo, input.owner);
         const limit = input.limit ?? 20;
         const findings = read?.findings ?? [];
         return { place: read?.place ?? null, findings: findings.slice(0, limit), more: Math.max(0, findings.length - limit), unread: [...(read?.unread ?? [])] };
+      })
+      .build(),
+    createProcedure()
+      .path(["atlas", "issuePlan"])
+      .input(IssuePlanInput)
+      .output(IssuePlanOutput)
+      .meta(meta("Plan the GitHub issues of the findings of one repository, and write nothing: the issues to make, to update and to close", ISSUE_PLAN_EFFECTS))
+      .handler(async (input) => {
+        const [owner = "", repo = ""] = input.repo.split("/");
+        const read = input.path === undefined ? await findingsOfRepo(q, repo, owner) : await scanFindings(input.path, owner, repo);
+        return planOfFindings(input.repo, read, input.limit, options.github);
       })
       .build(),
     createProcedure()
