@@ -14,7 +14,8 @@ import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGr
 import type { CatalogQuery } from "./query.ts";
 import type { GhCall } from "./gh.ts";
 import { planOfFindings, scanFindings, type IssueDryRun } from "./issue-plan.ts";
-import { findingsOfRepo, ISSUES_READ_LIMIT, type Finding, type FindingPlace, type IssueStep } from "./issues.ts";
+import type { Finding } from "./finding.ts";
+import { findingsOfRepo, ISSUES_READ_LIMIT, type FindingPlace, type IssueStep } from "./issues.ts";
 import { fanOutPlan } from "./fan-out.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { HISTORY_RULES, ratchetHistory, type RatchetHistory } from "./ratchet-history.ts";

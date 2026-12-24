@@ -22,7 +22,7 @@ export const PLANNED_STEPS_METRIC: string = "codeatlas.issues.planned";
 /** The metric of the duration of a plan, in seconds. */
 export const PLAN_DURATION_METRIC: string = "codeatlas.issues.plan.duration";
 
-/** The plan of the issues of one repository, with the facts that a person needs to judge it. */
+/** The plan of the issues of one repository, with the facts for a person who judges it. */
 export interface IssueDryRun extends IssuePlan {
   /** The owner and the name of the repository. */
   readonly repo: string;

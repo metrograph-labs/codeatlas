@@ -2,7 +2,7 @@
  * The second kind of finding (CA22 of `docs/ROADMAP.md`): one function that a repository holds more than one time, with
  * the same code. Only the exact level of the clone hashes counts, so the copies are equal and not only alike.
  */
-import type { Finding, FindingSpot } from "./issues.ts";
+import type { Finding, FindingSpot } from "./finding.ts";
 import type { CatalogQuery } from "./query.ts";
 import { CLASS_MIN_NODES } from "./summary.ts";
 

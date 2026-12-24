@@ -12,6 +12,7 @@ import { SpanStatusCode, metrics, trace } from "@opentelemetry/api";
 import * as z from "zod";
 import { copiedFindings } from "./copied-findings.ts";
 import { codeIndex, type CodeIndex } from "./dimensions.ts";
+import type { Finding, FindingSpot } from "./finding.ts";
 import { ATLAS_SCOPE, gh, type GhCall } from "./gh.ts";
 import type { CatalogQuery } from "./query.ts";
 import { RATCHET_LIMITS } from "./ratchet.ts";
@@ -34,28 +35,6 @@ export const ISSUES_READ_LIMIT: number = 1000;
 
 /** The metric that counts the steps on the issues, by the kind of the step. */
 export const ISSUE_STEPS_METRIC: string = "codeatlas.issues.steps";
-
-/** One place of a function in the files of a repository. */
-export interface FindingSpot {
-  readonly path: string;
-  readonly line: number;
-  readonly endLine: number;
-}
-
-/** One finding of a repository. */
-export interface Finding {
-  /** The kind and the subject, with no line and no value, so an edit does not change it: `complex-function:<path>#<name>`. */
-  readonly key: string;
-  readonly kind: string;
-  readonly title: string;
-  readonly path: string;
-  readonly line: number;
-  readonly endLine: number;
-  readonly value: number;
-  readonly limit: number;
-  /** Each place of a finding with more than one place, the place of the finding first. */
-  readonly places?: readonly FindingSpot[] | undefined;
-}
 
 /** One issue of GitHub, as `gh issue list` gives it. */
 export interface AtlasIssue {
