@@ -123,7 +123,7 @@ export function brokenRules(comparison: RatchetComparison, dimension?: RatchetDi
 }
 
 /** This function gives the name of the repository of a checkout: the last part of its remote, or else of its folder. */
-const nameOf = (root: string): string => basename((originOf(root) ?? root).replace(/[\\/]+$/, "")).replace(/\.git$/, "");
+const nameOf = (root: string): string => basename(originOf(root) ?? root).replace(/\.git$/, "");
 
 const messageOf = (error: unknown): string => String(error instanceof Error ? error.message : error).split("\n")[0] ?? "";
 
