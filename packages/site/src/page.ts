@@ -2,7 +2,7 @@
  * The page of the codeatlas site. The build compiles this file with swc and puts it into index.html
  * as a module. The functions above `start` are pure, so the tests run them without a browser.
  */
-import type { Atlas, CloneClass, CloneLevel, ComplexFunction, DimensionCatalog, FunctionPlace, HomeCandidate, Member, QuerySet, RepoRow, Trend } from "@mark1russell7/codeatlas";
+import type { Atlas, CategoryCheckResult, CheckShare, CheckState, CloneClass, CloneLevel, ComplexFunction, DimensionCatalog, FunctionPlace, HomeCandidate, Member, QuerySet, RepoRow, Trend } from "@mark1russell7/codeatlas";
 
 /** The choices of the filter row of the clone classes. An empty string is "all". */
 export interface Filter {
@@ -137,6 +137,38 @@ export function dimensionLines(catalog: DimensionCatalog): DimensionLine[] {
   return [...lines.filter((d) => d.counts), ...lines.filter((d) => !d.counts)];
 }
 
+/** One category of the labeler, as the page shows it. */
+export interface CategoryLine {
+  readonly category: string;
+  /** The checked functions and all the functions with the category, for example `12 of 74`. */
+  readonly checked: string;
+  readonly precision: CheckShare;
+  readonly recall: CheckShare;
+  readonly state: CheckState;
+}
+
+/** The categories of the labeler with the line above them. */
+export interface CategoryLines {
+  readonly note: string;
+  readonly rows: readonly CategoryLine[];
+}
+
+/** This function gives the lines of the check of the categories: the categories with a read first, each group by name. */
+export function categoryLines(result: CategoryCheckResult): CategoryLines {
+  const rows = result.categories.map(({ category, checked, frame, precision, recall, state }): CategoryLine => ({ category, checked: `${checked} of ${frame}`, precision, recall, state }));
+  const labels = `${result.checked} functions have a second label.`;
+  const source = result.byPerson === 0 ? "An agent gave each second label and no person checked one, so each figure is provisional." : `A person settles ${result.byPerson} of them.`;
+  return {
+    note: `${labels} ${source} The share with the right category is ${shareText(result.right)}. The target of the precision is ${result.target}, the line in its bar.`,
+    rows: [...rows.filter((row) => row.state !== "no-read"), ...rows.filter((row) => row.state === "no-read")],
+  };
+}
+
+/** This function gives a share with its interval as text. */
+export function shareText(share: CheckShare): string {
+  return share.value === null ? "no read" : `${share.value.toFixed(2)} (${share.low.toFixed(2)} to ${share.high.toFixed(2)})`;
+}
+
 /** The markers of each repository: one count for each kind. */
 export interface MarkerTable {
   readonly kinds: readonly string[];
@@ -247,6 +279,20 @@ function s(tag: string, attrs: Record<string, string | number>): SVGElement {
   const el = document.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
+}
+
+/** This function draws an interval from 0 to 1 with its value, and a line at the target. The text beside it has the numbers. */
+function intervalBar(share: CheckShare, target?: number): SVGElement {
+  const [width, height] = [140, 12];
+  const x = (value: number): number => Math.round(value * width * 10) / 10;
+  const svg = s("svg", { class: "interval", viewBox: `0 0 ${width} ${height}`, width, height, "aria-hidden": "true" });
+  svg.append(
+    s("rect", { class: "interval-track", x: 0, y: 4, width, height: 4, rx: 2 }),
+    s("rect", { class: "interval-range", x: x(share.low), y: 4, width: Math.max(1, x(share.high) - x(share.low)), height: 4, rx: 2 }),
+    ...(target === undefined ? [] : [s("line", { class: "interval-target", x1: x(target), x2: x(target), y1: 0, y2: height })]),
+    s("circle", { class: "interval-value", cx: Math.min(width - 4, Math.max(4, x(share.value ?? 0))), cy: 6, r: 4 }),
+  );
+  return svg;
 }
 
 const HEAT_STEPS = 7;
@@ -401,6 +447,9 @@ export async function start(): Promise<void> {
   const dimensionsBox = h("div", {}, h("p", { class: "empty" }, "Loading the dimensions."));
   void loadDimensions();
 
+  const categoriesBox = h("div", {}, h("p", { class: "empty" }, "Loading the categories."));
+  void loadCategories();
+
   root.replaceChildren(
     kpis,
     section("homes", "Copies that have a home", "Functions whose name is a signature of a home package of the map of homes, outside that home. The size is the nodes that the imports remove. The fix is an import from the home, or a pull request that adds the function to the home.", homesBox),
@@ -415,6 +464,7 @@ export async function start(): Promise<void> {
     section("purposes", "Packages by purpose", "Two packages for one purpose show a split. No package shows code that each repository writes again.", purposes),
     section("complex", "Complex functions", "Functions outside tests with many paths. The complexity is the count of paths, and the depth is the deepest nesting. Click a column to sort.", complexBox),
     section("dimensions", "Dimensions", "Each dimension is an attribute of each function. A dimension counts only when an independent tool agrees with its values. Each gap has its cause and its next step.", dimensionsBox),
+    section("categories", "Categories of the labeler", "A model gives each function one category. The precision is the share of its labels that a second label confirms. The recall is the share of the functions of the category that it finds. Each bar is an interval at 95%, and the mark in it is the value.", categoriesBox),
     section("markers", "Markers", "The count of each kind of marker in each repository, test files included. A marker is a comment such as TODO, or a code form such as a non-null assertion.", markersBox),
   );
   renderClasses();
@@ -554,6 +604,38 @@ export async function start(): Promise<void> {
               ),
             ),
           ]),
+    );
+  }
+
+  async function loadCategories(): Promise<void> {
+    let result: CategoryCheckResult;
+    try {
+      const res = await fetch("data/categories.json");
+      if (!res.ok) throw new Error(String(res.status));
+      result = (await res.json()) as CategoryCheckResult;
+    } catch {
+      categoriesBox.replaceChildren(h("p", { class: "empty" }, "The categories did not load."));
+      return;
+    }
+    const { note, rows } = categoryLines(result);
+    const states: Readonly<Record<CheckState, readonly [string, string]>> = { pass: ["chip state-ok", "✓ pass"], fail: ["chip state-gap", "✕ fail"], open: ["chip state-gap", "○ more labels"], "no-read": ["chip state-gap", "– no read"] };
+    const cell = (share: CheckShare, target?: number): HTMLElement => h("td", {}, h("div", { class: "share-text" }, shareText(share)), share.value === null ? null : intervalBar(share, target));
+    categoriesBox.replaceChildren(
+      h("p", { class: "count" }, note),
+      h("div", { class: "scroll scroll-cue" },
+        h("table", { class: "table wide" },
+          h("thead", {}, h("tr", {}, h("th", {}, "Category"), h("th", {}, "Precision"), h("th", {}, "Recall"), h("th", { class: "num" }, "Checked"), h("th", {}, "State"))),
+          h("tbody", {}, ...rows.map((row) =>
+            h("tr", {},
+              h("td", {}, h("strong", {}, row.category)),
+              cell(row.precision, result.target),
+              cell(row.recall),
+              h("td", { class: "num" }, row.checked),
+              h("td", {}, h("span", { class: states[row.state][0] }, states[row.state][1])),
+            ),
+          )),
+        ),
+      ),
     );
   }
 

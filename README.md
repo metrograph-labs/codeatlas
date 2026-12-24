@@ -206,7 +206,7 @@ To add the tools to Claude Code, start `claude mcp add codeatlas -- node <repo>/
 
 The site at https://metrograph-labs.github.io/codeatlas/ shows the newest atlas. It shows the topics, the repositories that share code, and each clone class with a link to each copy. The atlas data is at `data/atlas.json`, and the corpus is at `data/corpus.json`.
 
-The site also shows the answers of the query set of the catalog. These are the copies at each level, the exact copies, the complex functions and the markers. Each function links to its line at the commit of the scan. These answers are at `data/queries.json`. The trend of each build is at `data/trend.json`. Each point of the trend has rows only for the repositories that are public at this time.
+The site also shows the answers of the query set of the catalog. These are the copies at each level, the exact copies, the complex functions and the markers. Each function links to its line at the commit of the scan. These answers are at `data/queries.json`. The precision and the recall of each category of the labeler are at `data/categories.json`. They come from the label files `labels/subset-1.jsonl` and `labels/purpose-check-1.json`. The trend of each build is at `data/trend.json`. Each point of the trend has rows only for the repositories that are public at this time.
 
 ## CI
 

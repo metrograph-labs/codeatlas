@@ -33,6 +33,9 @@ check("the page shows the totals", $$(".kpis > *").length >= 3, $$(".kpis > *").
 check("the page has the topics", $$(".bar-row").length > 0, $$(".bar-row").length);
 check("the page shows the first 60 classes, and a button for more", $$("#classes .card").length === 60 && $("#classes .more") !== null, $$("#classes .card").length);
 
+// The check of the categories has its own data file.
+check("the page shows each category with a state", await until(() => $$("#categories tbody tr").length >= 12, LOAD_MS), text("#categories").slice(0, 200));
+
 // The button gives more classes.
 click("#classes .more");
 check("the button gives more classes", await until(() => $$("#classes .card").length > 60), $$("#classes .card").length);
