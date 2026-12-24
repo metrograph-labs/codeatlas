@@ -44,6 +44,7 @@ node packages/atlas/src/cli.ts api-kinds --out api-kinds.json --markdown api-kin
 node packages/atlas/src/cli.ts outside-use --repos-dir <folder> --out outside-use.json --markdown outside-use.md
 node packages/atlas/src/cli.ts issues (--db catalog.sqlite | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
 node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
+node packages/atlas/src/cli.ts ratchet-history --root <folder>[,<folder> ...] [--changes 40] [--out history.json] [--markdown history.md]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
@@ -110,9 +111,10 @@ jobs:
 
 ## The ratchet of the functions
 
-The command `ratchet` compares the functions of a change with the merge base. It has three rules:
+The command `ratchet` compares the functions of a change with the merge base. It has four rules:
 
 - A new function is at most at each limit.
+- An earlier function does not go over a limit. A better function does not pay for it.
 - The total excess of the repository does not rise. The excess of a function is its value over the limit, or 0.
 - A hotspot does not get more complex. This rule needs the coverage report of the base (`--coverage <folder>`).
 
@@ -124,7 +126,7 @@ The command `ratchet` compares the functions of a change with the merge base. It
 
 A hotspot is a function whose cognitive complexity times its commits of the last 90 days is over 60, with no test that reaches it. The number 60 is the limit of the complexity (15) times 4 commits. With no coverage report, the rule does not run, and the summary tells it.
 
-An earlier function over a limit does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name.
+A function that is over a limit already does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name.
 
 An unchanged file has the same excess before and after. Thus the check reads only the changed files, and it needs no stored baseline.
 
@@ -139,6 +141,21 @@ With no option `--base`, the ratchet finds the commit before the change. In CI, 
 The script `lint` of this repository starts the ratchet. The shared CI has a step for that script, so a broken rule fails the check `CI OK`. The ruleset of `main` needs that check. The workflow `ratchet.yml` adds the summary table, and it can add the rule of the hotspots.
 
 The exit code is 1 for a broken rule, and 2 when git or the parser gives no read. In CI, a repository uses the action `metrograph-labs/codeatlas/.github/actions/ratchet`. Its input `mode: warn` gives warnings and no fail. Its input `coverage` is the folder with the coverage report of the base.
+
+### The replay of the ratchet
+
+The command `ratchet-history` starts the ratchet again on the last changes of the main branch of local clones. It changes no clone. It gives the share of the changes that each rule and each limit refuses. Thus a repository knows the cost of the ratchet before it starts the ratchet in its CI. A change counts only when it changes a source file that the ratchet reads.
+
+On 2026-12-24, the replay read the last 40 changes of 8 public repositories. The record is `labels/ratchet-history-1.json`.
+
+| Rule | Refused changes of 99 | Refused by this rule only |
+| --- | --- | --- |
+| A new function over a limit | 35 | 1 |
+| An earlier function that goes over a limit | 19 | 0 |
+| A rise of the total excess | 48 | 9 |
+| One rule or more | 49: 49.5 % [39.9 %, 59.2 %] | |
+
+These repositories did not have the ratchet. Thus half of their changes to source files break a rule. A repository starts with `mode: warn`, and it changes to `mode: fail` when its own replay is low.
 
 ## Tools for agents
 
@@ -156,6 +173,7 @@ An agent can ask the catalog in place of reading the code again. The tools read 
 | `atlas.importers` | Each import of a specifier. |
 | `atlas.findings` | The functions of one repository that are over the limit, the most complex first. |
 | `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
+| `atlas.ratchetHistory` | The replay of the ratchet on the last changes of local checkouts, with the share of each rule and each limit. |
 | `atlas.tenets` | The tenet checks: the units that pass and the units that apply, of each repository. |
 | `atlas.rescan` | A new scan of one repository of the catalog from a local clone. Only new blobs are parsed. |
 

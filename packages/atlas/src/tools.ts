@@ -15,6 +15,7 @@ import type { CatalogQuery } from "./query.ts";
 import { findingsOfRepo, type Finding, type FindingPlace } from "./issues.ts";
 import { fanOutPlan } from "./fan-out.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
+import { HISTORY_RULES, ratchetHistory, type RatchetHistory } from "./ratchet-history.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
 import { tenetExport, type TenetExport } from "./tenets.ts";
@@ -373,6 +374,35 @@ const RatchetOutput: z.ZodType<RatchetReport> = z.object({
   verdict: z.enum(["pass", "fail", "no-read"]),
 });
 
+const RatchetHistoryInput = z.object({
+  paths: z.array(z.string().min(1)).min(1).max(TOOL_ROW_LIMIT).describe("The absolute paths of the checkouts, each with the history of its last changes"),
+  head: z.string().min(1).optional().describe("The branch or commit of each checkout. The default is origin/HEAD, or else HEAD"),
+  changes: z.number().int().min(1).max(1000).optional().describe("The last changes of each checkout to replay. The default is 40"),
+});
+
+const shareFields = {
+  broken: z.number().describe("The changes that the ratchet refuses"),
+  compared: z.number(),
+  share: z.number().nullable().describe("It is null with fewer than 5 compared changes"),
+  low: z.number(),
+  high: z.number(),
+};
+
+const RuleCounts = z.object({ added: z.number(), crossed: z.number(), rise: z.number() });
+
+const RatchetHistoryOutput: z.ZodType<RatchetHistory> = z.object({
+  version: z.string(),
+  ratchet: z.string(),
+  limits: RatchetNumbers,
+  repos: z.array(z.object({ repo: z.string(), head: z.string(), changes: z.number(), compared: z.number(), broken: z.number() })),
+  total: z.object(shareFields),
+  rules: RuleCounts.describe("The changes that break each rule"),
+  only: RuleCounts.describe("The changes that break this rule only"),
+  tried: z.array(z.object({ ...shareFields, dimension: z.enum(RATCHET_DIMENSIONS), limit: z.number(), current: z.boolean() })).describe("The share for each limit that the replay tried"),
+  breaks: z.array(z.object({ repo: z.string(), commit: z.string(), rules: z.array(z.enum(HISTORY_RULES)) })),
+  noRead: z.array(z.object({ repo: z.string(), commit: z.string(), cause: z.string() })),
+});
+
 /** The options of `atlasTools`. */
 export interface AtlasToolsOptions {
   /** A catalog that the tools can write. With it, the package has `atlas.rescan`. */
@@ -472,6 +502,13 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(RatchetOutput)
       .meta(meta("Check a change before its pull request: no new function over a limit, and no rise of the total excess of the repository", CHECKOUT_READ_EFFECTS))
       .handler(async (input) => ratchet({ root: input.path, base: input.base, head: input.head, coverage: input.coverage }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "ratchetHistory"])
+      .input(RatchetHistoryInput)
+      .output(RatchetHistoryOutput)
+      .meta(meta("Replay the ratchet on the last changes of local checkouts: the share that each rule and each limit refuses", CHECKOUT_READ_EFFECTS))
+      .handler(async (input) => ratchetHistory({ roots: input.paths, head: input.head, changes: input.changes }))
       .build(),
     createProcedure()
       .path(["atlas", "importers"])

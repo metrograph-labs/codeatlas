@@ -1,8 +1,9 @@
 /**
  * The ratchet (CA18 of `docs/ROADMAP.md`): a change keeps the functions of a repository at their limits or better.
  *
- * It has three rules. A new function outside the tests is at most at each limit. The total excess of the repository does
- * not rise. With a coverage report of the base, a hotspot does not get more complex (`ratchet-hotspot.ts`).
+ * It has four rules. A new function outside the tests is at most at each limit. An earlier function does not go from a
+ * limit or below to over it. The total excess of the repository does not rise. With a coverage report of the base, a
+ * hotspot does not get more complex (`ratchet-hotspot.ts`).
  *
  * The excess of a function is its value over the limit, or 0. An unchanged file has the same excess before
  * and after, so the changed files alone give the rise of the full total. Thus the ratchet needs no stored baseline.
@@ -20,7 +21,7 @@ import { hotspotAnnotations, hotspotLines, hotspotReading, type HotspotReading }
 import { hasGeneratedHeader, isSource, linguistGenerated, MAX_BYTES, TEST } from "./scan.ts";
 
 /** The version of the report of the ratchet. New limits or a new rule give a new version. */
-export const RATCHET_VERSION: string = "ratchet/2";
+export const RATCHET_VERSION: string = "ratchet/3";
 
 /** The time limit of one start of git. */
 const GIT_TIMEOUT_MS = 120_000;
@@ -61,8 +62,16 @@ export interface RatchetComparison {
   readonly added: readonly RatchetRow[];
   /** The functions that were there before and have more excess after the change. */
   readonly worse: readonly RatchetRow[];
-  /** The change of the total excess. A number over 0 breaks the second rule. */
+  /** The change of the total excess. A number over 0 breaks the third rule. */
   readonly rise: RatchetValues;
+}
+
+/**
+ * This function gives the earlier functions that went over a limit: at the limit or below before, and over it after.
+ * Each row breaks the second rule, also when another function got simpler.
+ */
+export function crossedOf(comparison: RatchetComparison): RatchetRow[] {
+  return comparison.worse.filter((row) => row.before !== null && row.before <= row.limit);
 }
 
 const excess = (value: number, limit: number): number => Math.max(0, value - limit);
@@ -155,7 +164,7 @@ export function blobsOf(output: string): Map<string, string> {
 }
 
 /** This function starts git in `root` and gives its output. It throws when git fails. */
-async function git(root: string, args: readonly string[], options: { readonly input?: string; readonly encoding?: BufferEncoding } = {}): Promise<string> {
+export async function git(root: string, args: readonly string[], options: { readonly input?: string; readonly encoding?: BufferEncoding } = {}): Promise<string> {
   const result = await runCommand("git", { args: ["-C", root, ...args], timeout: GIT_TIMEOUT_MS, maxOutputBytes: 256 * 1024 * 1024, ...options });
   if (result.success && result.truncated === undefined) return result.stdout;
   const reason = result.timedOut === true ? "it took too long" : result.truncated === undefined ? result.stderr.trim().split(/\r?\n/)[0] : "its output is too long";
@@ -231,7 +240,7 @@ export interface RatchetReport extends RatchetComparison {
 
 /** This function gives the verdict of a comparison. A source with no read is not a pass. */
 export function ratchetVerdict(comparison: RatchetComparison, unread: readonly RatchetUnread[], hotspots: HotspotReading | null = null): RatchetVerdict {
-  if ((hotspots?.grown.length ?? 0) > 0 || comparison.added.length > 0 || RATCHET_DIMENSIONS.some((d) => comparison.rise[d] > 0)) return "fail";
+  if ((hotspots?.grown.length ?? 0) > 0 || comparison.added.length > 0 || crossedOf(comparison).length > 0 || RATCHET_DIMENSIONS.some((d) => comparison.rise[d] > 0)) return "fail";
   return unread.some((row) => row.side === "after") ? "no-read" : "pass";
 }
 
@@ -248,8 +257,20 @@ async function hotspotsOf(root: string, base: string, coverage: string, pairs: R
   return hotspotReading(pairs, { churn: new Map(churnOfLog(log, paths).map((file) => [file.path, file.commits])), coverage: coverageOfDir(coverage, paths).functions });
 }
 
-/** This function compares the changed sources outside the tests between the merge base of `base` and `head`. */
-async function check(options: RatchetOptions): Promise<RatchetReport> {
+/** The functions of the changed sources outside the tests, before and after a change. */
+export interface ChangeRead {
+  readonly base: string;
+  readonly head: string;
+  /** The changed sources that the read chose. */
+  readonly files: number;
+  readonly allowed: readonly RatchetAllowance[];
+  readonly unread: readonly RatchetUnread[];
+  readonly before: readonly RatchetFunction[];
+  readonly after: readonly RatchetFunction[];
+}
+
+/** This function reads the changed sources outside the tests between the merge base of `base` and `head`. */
+export async function readChange(options: Omit<RatchetOptions, "coverage">): Promise<ChangeRead> {
   const { root } = options;
   const head = await commitOf(root, options.head ?? "HEAD");
   const base = (await git(root, ["merge-base", await commitOf(root, options.base ?? (await defaultBase((args) => git(root, args)))), head])).trim();
@@ -285,14 +306,20 @@ async function check(options: RatchetOptions): Promise<RatchetReport> {
     before.push(...old.filter((fn) => !skip.has(placeOf(fn))));
     after.push(...now.filter((fn) => !skip.has(placeOf(fn))));
   }
+  return { base, head, files: chosen.length, allowed, unread, before, after };
+}
+
+/** This function reads the change and compares its functions with the limits. */
+async function check(options: RatchetOptions): Promise<RatchetReport> {
+  const { base, head, files, allowed, unread, before, after } = await readChange(options);
   const comparison = compareRatchet(before, after);
-  const hotspots = options.coverage === undefined ? null : await hotspotsOf(root, base, options.coverage, earlierForms(before, after));
+  const hotspots = options.coverage === undefined ? null : await hotspotsOf(options.root, base, options.coverage, earlierForms(before, after));
   return {
     version: RATCHET_VERSION,
     base,
     head,
     limits: RATCHET_LIMITS,
-    files: chosen.length,
+    files,
     functions: after.length,
     allowed,
     unread,
@@ -316,7 +343,7 @@ export async function ratchet(options: RatchetOptions): Promise<RatchetReport> {
     try {
       const report = await check(options);
       verdict = report.verdict;
-      span.setAttributes({ "codeatlas.ratchet.files": report.files, "codeatlas.ratchet.functions": report.functions, "codeatlas.ratchet.added": report.added.length, "codeatlas.ratchet.unread": report.unread.length, ...(report.hotspots === null ? {} : { "codeatlas.ratchet.hotspots": report.hotspots.grown.length }) });
+      span.setAttributes({ "codeatlas.ratchet.files": report.files, "codeatlas.ratchet.functions": report.functions, "codeatlas.ratchet.added": report.added.length, "codeatlas.ratchet.crossed": crossedOf(report).length, "codeatlas.ratchet.unread": report.unread.length, ...(report.hotspots === null ? {} : { "codeatlas.ratchet.hotspots": report.hotspots.grown.length }) });
       return report;
     } catch (error) {
       span.setAttribute("error.type", error instanceof Error ? error.name : "_OTHER");
@@ -371,10 +398,11 @@ export function ratchetMarkdown(report: RatchetReport): string {
 export function ratchetAnnotations(report: RatchetReport): string[] {
   const place = (row: RatchetRow): string => `file=${row.path},line=${row.line}`;
   const risen = RATCHET_DIMENSIONS.filter((d) => report.rise[d] > 0);
+  const crossed = new Set(crossedOf(report));
   return [
     ...report.added.map((row) => `::error ${place(row)}::The new function ${row.name} has a ${TITLES[row.dimension].toLowerCase()} of ${row.after}. The limit is ${row.limit}.`),
     ...report.worse
-      .filter((row) => risen.includes(row.dimension))
+      .filter((row) => crossed.has(row) || risen.includes(row.dimension))
       .map((row) => `::error ${place(row)}::The ${TITLES[row.dimension].toLowerCase()} of ${row.name} went from ${row.before} to ${row.after}. The limit is ${row.limit}.`),
     ...hotspotAnnotations(report.hotspots),
     ...risen.map((d) => `::error::The total excess of the ${TITLES[d].toLowerCase()} rises by ${report.rise[d]}. Make a function simpler until the change is 0 or less.`),

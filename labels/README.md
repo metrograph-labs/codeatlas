@@ -21,6 +21,7 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | `formulas-1.jsonl` | The owner verdicts of the formula leads (CA15): the hash of the class, the verdict, the reason and the day. |
 | `debt-markers-1.jsonl` | The verdict on each of the 70 hits of the debt marker rule in 9 npm packages. The rows have no text of the comments. |
 | `pull-age-1.jsonl` | The check of 40 pull requests older than 7 days against the REST API of GitHub. |
+| `ratchet-history-1.json` | The replay of the ratchet on the last 40 changes of each of 8 public repositories (2026-12-24). It is a measurement and has no label. A test compares its version and its limits with the code. |
 | `pilot-1.jsonl` | The labels of the first pilot of Layer 2 (CA13): 172 functions of `otel-ts`, `page-lifecycle-tracker` and `ste-lint`, from one blind model. |
 
 The command `codeatlas sample` wrote `sample.json` from the catalog of the CI run 42455568174, at the commit `1b710df` of this repository. The function of an item is at its `repo`, `commit`, `path` and lines `line` to `endLine`.

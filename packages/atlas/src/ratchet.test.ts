@@ -12,6 +12,7 @@ import {
   blobsOf,
   changedFilesOf,
   compareRatchet,
+  crossedOf,
   functionsOfSource,
   RATCHET_CHECKS_METRIC,
   RATCHET_DIMENSIONS,
@@ -20,6 +21,7 @@ import {
   ratchet,
   ratchetAnnotations,
   ratchetMarkdown,
+  ratchetVerdict,
   type RatchetFunction,
 } from "./ratchet.ts";
 import { Catalog } from "./store.ts";
@@ -64,9 +66,14 @@ describe("compareRatchet", () => {
     expect([added.length, rise.cognitive]).toEqual([1, -10]);
   });
 
-  it("lets a better function pay for an earlier function that grows", () => {
-    const { added, worse, rise } = compareRatchet([fn("a.ts", "a", 30), fn("a.ts", "b", 14)], [fn("a.ts", "a", 20), fn("a.ts", "b", 18)]);
-    expect([added, worse.map((row) => row.name), rise.cognitive]).toEqual([[], ["b"], -7]);
+  it("lets a better function pay for a function that was over the limit before", () => {
+    const comparison = compareRatchet([fn("a.ts", "a", 30), fn("a.ts", "b", 16)], [fn("a.ts", "a", 20), fn("a.ts", "b", 18)]);
+    expect([comparison.added, comparison.worse.map((row) => row.name), crossedOf(comparison), comparison.rise.cognitive, ratchetVerdict(comparison, [])]).toEqual([[], ["b"], [], -8, "pass"]);
+  });
+
+  it("does not let a better function pay for a function that goes over the limit", () => {
+    const comparison = compareRatchet([fn("a.ts", "a", 30), fn("a.ts", "b", 15)], [fn("a.ts", "a", 20), fn("a.ts", "b", 16)]);
+    expect([crossedOf(comparison).map((row) => [row.name, row.before, row.after]), comparison.rise.cognitive, ratchetVerdict(comparison, [])]).toEqual([[["b", 15, 16]], -9, "fail"]);
   });
 
   it("knows a function that moved to another file, also with a new name or with an edit", () => {
@@ -147,6 +154,13 @@ describe("ratchet", () => {
     expect(ratchetAnnotations(grown)).toHaveLength(2);
     const better = change({ "src/a.ts": flat("a", 30) }, { "src/a.ts": flat("a", 25) });
     expect(await ratchet({ ...better })).toMatchObject({ verdict: "pass", rise: { cognitive: -5 } });
+  });
+
+  it("refuses an earlier function that goes over the limit, also when the total goes down, and names its place", async () => {
+    const crossed = change({ "src/a.ts": flat("a", 40), "src/b.ts": flat("b", 15) }, { "src/a.ts": flat("a", 20), "src/b.ts": flat("b", 16) });
+    const report = await ratchet({ ...crossed });
+    expect([report.verdict, report.rise.cognitive]).toEqual(["fail", -19]);
+    expect(ratchetAnnotations(report)).toEqual(["::error file=src/b.ts,line=1::The cognitive complexity of b went from 15 to 16. The limit is 15."]);
   });
 
   it("does not count a test, a generated file, a vendored file or a function with an exception", async () => {
