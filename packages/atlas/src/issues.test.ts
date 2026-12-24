@@ -3,6 +3,7 @@ import { callerOf } from "@procedures/client";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
+import type { Finding } from "./finding.ts";
 import {
   applyIssues,
   findingPrecision,
@@ -17,7 +18,6 @@ import {
   stepCalls,
   verdictOfLabels,
   type AtlasIssue,
-  type Finding,
   type FindingPlace,
   type IssueStep,
 } from "./issues.ts";

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { dimensionCatalog } from "@mark1russell7/codeatlas";
+import { categoryFigures, dimensionCatalog, type CategoryCheck } from "@mark1russell7/codeatlas";
 import type { Atlas, CloneClass, Member, QuerySet, RepoPoint, Trend } from "@mark1russell7/codeatlas";
 import { ATLAS_LIMIT, atlasStamps, compilePage, dataLine, ownersOfAtlas, pageHtml, parseSiteArgs, readAtlas, scrollCueCss } from "./build.ts";
-import { dimensionLines, levelRows, markerTable, matches, NO_FILTER, NO_TOPIC, ownerLookup, pairShares, placeOf, repoChanges, sourceUrl, stepOf, titleOf, topicRows, trendRows } from "./page.ts";
+import { categoryLines, dimensionLines, levelRows, markerTable, matches, NO_FILTER, NO_TOPIC, ownerLookup, pairShares, placeOf, repoChanges, shareText, sourceUrl, stepOf, titleOf, topicRows, trendRows } from "./page.ts";
 
 const member = (repo: string, name: string, test = false): Member => ({ repo, file: `src/${name}.ts`, line: 3, name, exported: true, test });
 
@@ -250,5 +250,27 @@ describe("the query set", () => {
     expect(lines.find((d) => d.id === "length")).toMatchObject({ precision: "200 of 200", median: 4, p95: 9.25, gap: null });
     expect(lines.find((d) => d.id === "hotspot")).toMatchObject({ precision: "from its parts", counts: true, median: null, gap: null });
     expect(lines.find((d) => d.id === "nodes")).toMatchObject({ precision: "not checked", counts: false });
+  });
+});
+
+describe("the categories of the labeler", () => {
+  const item = (subject: string, category: string, person: string | null = null) => ({ subject, repo: "a", commit: null, path: "src/x.ts", name: subject, line: 1, endLine: 2, category, by: "agent", person });
+  const subjects = Array.from({ length: 12 }, (_, i) => `p${i}`);
+  const given = [...subjects.map((subject) => ({ subject, category: "parse" })), { subject: "c", category: "compute" }];
+  const check = (person: string | null): CategoryCheck => ({ version: "category-check/1", seed: "s", size: 12, frame: { compute: 1, parse: 40 }, items: [item("c", "compute"), ...subjects.map((subject, i) => item(subject, i === 0 ? "compute" : "parse", i === 0 ? person : null))] });
+
+  it("lists the categories with a read first, and gives no read for a category with few labels", () => {
+    const { rows } = categoryLines(categoryFigures(check(null), given));
+    expect(rows.map((row) => [row.category, row.checked, row.state, shareText(row.precision)])).toEqual([
+      ["parse", "12 of 40", "open", "0.92 (0.65 to 0.99)"],
+      ["compute", "1 of 1", "no-read", "no read"],
+    ]);
+  });
+
+  it("tells that each figure is provisional before a person checks a label", () => {
+    expect(categoryLines(categoryFigures(check(null), given)).note).toContain("no person checked one, so each figure is provisional");
+    const settled = categoryLines(categoryFigures(check("parse"), given)).note;
+    expect(settled).toContain("A person settles 1 of them.");
+    expect(settled).not.toContain("provisional");
   });
 });

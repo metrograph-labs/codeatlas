@@ -7,19 +7,25 @@
 import { createProcedure, definePackage, type Effects, type PackageDefinition } from "@procedures/client";
 import { sql } from "kysely";
 import * as z from "zod";
+import { API_KINDS, apiDeclarations, apiKinds, ghFiles, type ApiDeclaration, type ApiKindsReport } from "./api-kinds.ts";
 import { homeOf } from "./atlas.ts";
 import { homeCandidates, type HomeCandidate } from "./candidates.ts";
+import { categoryCheck, categorySample, CategoryCheckSchema, CHECK_PLAN, CHECK_TARGET, GivenLabelSchema, type CategoryCheckResult } from "./category-check.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
-import { findingsOfRepo, type Finding, type FindingPlace } from "./issues.ts";
+import type { GhCall } from "./gh.ts";
+import { planOfFindings, scanFindings, type IssueDryRun } from "./issue-plan.ts";
+import type { Finding } from "./finding.ts";
+import { findingsOfRepo, ISSUES_READ_LIMIT, type FindingPlace, type IssueStep } from "./issues.ts";
 import { fanOutPlan } from "./fan-out.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
+import { HISTORY_RULES, ratchetHistory, type RatchetHistory } from "./ratchet-history.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
 import { tenetExport, type TenetExport } from "./tenets.ts";
 
-/** The effects of each tool: it reads the catalog and changes nothing. */
+/** The effects of a tool with no other effects: it reads the catalog and changes nothing. */
 export const CATALOG_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The effects of `atlas.rescan`: it reads a checkout and writes the catalog. A second call with no new commit changes nothing. */
@@ -27,6 +33,15 @@ export const CATALOG_WRITE_EFFECTS: Effects = Object.freeze({ reads: Object.free
 
 /** The effects of `atlas.ratchet`: it reads a checkout with git and changes nothing. */
 export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["fs"]), writes: Object.freeze([]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.issuePlan`: it reads the catalog or a checkout, and the issues of GitHub. It changes nothing. */
+export const ISSUE_PLAN_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.apiKinds` and `atlas.apiNames`: they read files of public repositories on GitHub. */
+export const NETWORK_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.categoryCheck`: it calculates from its input only. */
+export const NO_EFFECTS: Effects = Object.freeze({ reads: Object.freeze([]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The most rows that one answer of a tool gives. A larger answer costs the tokens of the agent. */
 export const TOOL_ROW_LIMIT = 200;
@@ -302,6 +317,31 @@ const FindingsInput = z.object({
   limit: z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most findings to give. The default is 20"),
 });
 
+const CategorySampleInput = z.object({
+  labels: z.array(GivenLabelSchema).min(1).describe("The labels of the labeler: one category for each function"),
+  seed: z.string().min(1).default(CHECK_PLAN.seed),
+  size: z.number().int().min(1).default(CHECK_PLAN.size).describe("The most functions of one category"),
+});
+
+const CategoryCheckInput = z.object({
+  check: CategoryCheckSchema.describe("The drawn functions with the second labels"),
+  labels: z.array(GivenLabelSchema).min(1).describe("The labels of the labeler that the draw used"),
+  target: z.number().min(0).max(1).default(CHECK_TARGET).describe("The precision that each category needs"),
+});
+
+const CheckShareOutput = z.object({ value: z.number().nullable().describe("It is null when there is no read"), low: z.number(), high: z.number() });
+
+const CategoryCheckOutput: z.ZodType<CategoryCheckResult> = z.object({
+  version: z.string(),
+  target: z.number(),
+  frame: z.number().describe("The functions that the draw can take"),
+  checked: z.number(),
+  byPerson: z.number().describe("The items that a person settles. With 0, each figure is provisional"),
+  open: z.number().describe("The items with no second label"),
+  right: CheckShareOutput.describe("The share of the functions with the right category, with the weight of each category"),
+  categories: z.array(z.object({ category: z.string(), frame: z.number(), checked: z.number(), right: z.number(), precision: CheckShareOutput, recall: CheckShareOutput, state: z.enum(["pass", "fail", "open", "no-read"]) })),
+});
+
 const FanOutInput = z.object({
   prompt: z.string().min(1).describe("The version of the prompt, for example purpose-home/1"),
   model: z.string().min(1).describe("The id of the model"),
@@ -331,9 +371,82 @@ interface FindingsOutputValue {
 
 const FindingsOutput: z.ZodType<FindingsOutputValue> = z.object({
   place: z.object({ owner: z.string(), repo: z.string(), commit: z.string() }).nullable().describe("It is null when the catalog has no read of the repository"),
-  findings: z.array(z.object({ key: z.string(), kind: z.string(), title: z.string(), path: z.string(), line: z.number(), endLine: z.number(), value: z.number(), limit: z.number() })),
+  findings: z.array(z.object({ key: z.string(), kind: z.string(), title: z.string(), path: z.string(), line: z.number(), endLine: z.number(), value: z.number(), limit: z.number(), places: z.array(z.object({ path: z.string(), line: z.number(), endLine: z.number() })).optional().describe("Each place of a function that is there more than one time") })),
   more: z.number().describe("The findings that the limit leaves out"),
   unread: z.array(z.string()).describe("The files that the parser did not read. Their findings are not known"),
+});
+
+const KindCountsSchema = z.object({ names: z.number(), reached: z.number().describe("The names with a procedure"), exempt: z.number().describe("The names that a wrap leaves out with a reason") });
+
+const KindTableSchema = z.partialRecord(z.enum(API_KINDS), KindCountsSchema);
+
+const ApiKindsOutput: z.ZodType<ApiKindsReport> = z.object({
+  measuredAt: z.string(),
+  homes: z.number().describe("The home packages of the map, with no package of @procedures"),
+  totals: KindTableSchema,
+  areas: z.array(z.object({ area: z.string(), title: z.string(), packages: z.number(), kinds: KindTableSchema })),
+  packages: z.array(
+    z.object({
+      package: z.string(),
+      area: z.string(),
+      repo: z.string(),
+      path: z.string(),
+      entries: z.number(),
+      wrapped: z.boolean().describe("True when a generated wrap has the package"),
+      kinds: KindTableSchema,
+      unmatched: z.array(z.string()).describe("The names of a wrap that the API report does not have"),
+    }),
+  ),
+  noReport: z.array(z.string()).describe("The home packages with no API report"),
+  noRead: z.array(z.object({ repo: z.string(), path: z.string().nullable(), reason: z.string() })).describe("The reads that failed. Their packages are in no count"),
+});
+
+const ApiNamesInput = z.object({
+  package: z.string().min(1).describe("The name of a home package, for example @mark1russell7/packing"),
+  kind: z.enum(API_KINDS).optional().describe("Only the declarations of this kind"),
+  match: z.enum(["reached", "left-out", "open"]).optional().describe("reached: a procedure reaches the declaration. left-out: a wrap gives a reason. open: no wrap names it"),
+  limit: z.number().int().min(1).max(TOOL_ROW_LIMIT).optional().describe("The most declarations of the answer. The default is 50"),
+});
+
+const ApiDeclarationSchema: z.ZodType<ApiDeclaration> = z.object({
+  name: z.string(),
+  entry: z.string().describe("The first entry that exports the declaration"),
+  kind: z.enum(API_KINDS),
+  procedure: z.string().nullable().describe("The path of the procedure that reaches the declaration"),
+  leftOut: z.string().nullable().describe("The reason of the wrap to leave the declaration out"),
+});
+
+const ApiNamesOutput = z.object({
+  package: z.string(),
+  report: z.string().nullable().describe("The repository and the path of the API report. It is null for a package with no report"),
+  wrapped: z.boolean(),
+  names: z.array(ApiDeclarationSchema),
+  more: z.number().describe("The declarations that the limit leaves out"),
+  unmatched: z.array(z.string()).describe("The names of a wrap that the API report does not have"),
+});
+
+const IssuePlanInput = z.object({
+  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/).describe("The owner and the name of the repository, for example metrograph-labs/codeatlas"),
+  path: z.string().min(1).optional().describe("The absolute path of a clean checkout of the repository. With no path, the findings come from the catalog"),
+  limit: z.number().int().min(0).max(TOOL_ROW_LIMIT).optional().describe("The most new issues of the plan. The default is 1"),
+});
+
+const issueText = { key: z.string(), title: z.string(), body: z.string() };
+
+const IssueSteps: z.ZodType<IssueStep> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("create"), ...issueText }),
+  z.object({ kind: z.enum(["update", "reopen"]), number: z.number(), ...issueText }),
+  z.object({ kind: z.literal("close"), key: z.string(), number: z.number(), body: z.string(), reason: z.enum(["completed", "not planned"]), comment: z.string() }),
+]);
+
+const IssuePlanOutput: z.ZodType<IssueDryRun> = z.object({
+  repo: z.string(),
+  commit: z.string(),
+  findings: z.number(),
+  steps: z.array(IssueSteps).describe(`The steps that bring the issues in step with the findings. The tool does not do them. It reads at most ${ISSUES_READ_LIMIT} issues`),
+  waiting: z.number().describe("The findings with no issue that the limit leaves out"),
+  noRead: z.array(z.number()).describe("The open issues of a file that the parser did not read. They stay as they are"),
+  precision: z.array(z.object({ kind: z.string(), right: z.number(), judged: z.number(), precision: z.number().nullable(), low: z.number().nullable() })).describe("The verdicts of the owner on each kind of finding"),
 });
 
 const RatchetInput = z.object({
@@ -373,10 +486,41 @@ const RatchetOutput: z.ZodType<RatchetReport> = z.object({
   verdict: z.enum(["pass", "fail", "no-read"]),
 });
 
+const RatchetHistoryInput = z.object({
+  paths: z.array(z.string().min(1)).min(1).max(TOOL_ROW_LIMIT).describe("The absolute paths of the checkouts, each with the history of its last changes"),
+  head: z.string().min(1).optional().describe("The branch or commit of each checkout. The default is origin/HEAD, or else HEAD"),
+  changes: z.number().int().min(1).max(1000).optional().describe("The last changes of each checkout to replay. The default is 40"),
+});
+
+const shareFields = {
+  broken: z.number().describe("The changes that the ratchet refuses"),
+  compared: z.number(),
+  share: z.number().nullable().describe("It is null with fewer than 5 compared changes"),
+  low: z.number(),
+  high: z.number(),
+};
+
+const RuleCounts = z.object({ added: z.number(), crossed: z.number(), rise: z.number() });
+
+const RatchetHistoryOutput: z.ZodType<RatchetHistory> = z.object({
+  version: z.string(),
+  ratchet: z.string(),
+  limits: RatchetNumbers,
+  repos: z.array(z.object({ repo: z.string(), head: z.string(), changes: z.number(), compared: z.number(), broken: z.number() })),
+  total: z.object(shareFields),
+  rules: RuleCounts.describe("The changes that break each rule"),
+  only: RuleCounts.describe("The changes that break this rule only"),
+  tried: z.array(z.object({ ...shareFields, dimension: z.enum(RATCHET_DIMENSIONS), limit: z.number(), current: z.boolean() })).describe("The share for each limit that the replay tried"),
+  breaks: z.array(z.object({ repo: z.string(), commit: z.string(), rules: z.array(z.enum(HISTORY_RULES)) })),
+  noRead: z.array(z.object({ repo: z.string(), commit: z.string(), cause: z.string() })),
+});
+
 /** The options of `atlasTools`. */
 export interface AtlasToolsOptions {
   /** A catalog that the tools can write. With it, the package has `atlas.rescan`. */
   readonly writable?: Catalog | undefined;
+  /** The call of the GitHub CLI. The default is `gh`. */
+  readonly github?: GhCall | undefined;
 }
 
 /** This function gives the package of the tools over the catalog that `q` reads. */
@@ -458,12 +602,43 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .path(["atlas", "findings"])
       .input(FindingsInput)
       .output(FindingsOutput)
-      .meta(meta("Give the findings of one repository, the most important first: the functions that are over the limit of the cognitive complexity"))
+      .meta(meta("Give the findings of one repository, the most important first: the functions over the limit of the cognitive complexity, and the functions that are there more than one time with the same code"))
       .handler(async (input) => {
         const read = await findingsOfRepo(q, input.repo, input.owner);
         const limit = input.limit ?? 20;
         const findings = read?.findings ?? [];
         return { place: read?.place ?? null, findings: findings.slice(0, limit), more: Math.max(0, findings.length - limit), unread: [...(read?.unread ?? [])] };
+      })
+      .build(),
+    createProcedure()
+      .path(["atlas", "apiKinds"])
+      .input(z.object({}))
+      .output(ApiKindsOutput)
+      .meta(meta("Count the public API of each home package by kind, with the share that a procedure reaches. It makes some hundred GitHub calls", NETWORK_READ_EFFECTS))
+      .handler(async () => apiKinds(ghFiles(options.github), new Date().toISOString()))
+      .build(),
+    createProcedure()
+      .path(["atlas", "apiNames"])
+      .input(ApiNamesInput)
+      .output(ApiNamesOutput)
+      .meta(meta("Match each declaration of the public API of one home package to the procedure that reaches it", NETWORK_READ_EFFECTS))
+      .handler(async (input) => {
+        const read = await apiDeclarations(ghFiles(options.github), input.package);
+        const matchOf = (row: ApiDeclaration): string => (row.procedure !== null ? "reached" : row.leftOut !== null ? "left-out" : "open");
+        const rows = (read?.declarations ?? []).filter((row) => (input.kind === undefined || row.kind === input.kind) && (input.match === undefined || matchOf(row) === input.match));
+        const limit = input.limit ?? 50;
+        return { package: input.package, report: read === null ? null : `${read.repo}/${read.path}`, wrapped: read?.wrapped ?? false, names: rows.slice(0, limit), more: Math.max(0, rows.length - limit), unmatched: [...(read?.unmatched ?? [])] };
+      })
+      .build(),
+    createProcedure()
+      .path(["atlas", "issuePlan"])
+      .input(IssuePlanInput)
+      .output(IssuePlanOutput)
+      .meta(meta("Plan the GitHub issues of the findings of one repository, and write nothing: the issues to make, to update and to close", ISSUE_PLAN_EFFECTS))
+      .handler(async (input) => {
+        const [owner = "", repo = ""] = input.repo.split("/");
+        const read = input.path === undefined ? await findingsOfRepo(q, repo, owner) : await scanFindings(input.path, owner, repo);
+        return planOfFindings(input.repo, read, input.limit, options.github);
       })
       .build(),
     createProcedure()
@@ -474,11 +649,32 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .handler(async (input) => ratchet({ root: input.path, base: input.base, head: input.head, coverage: input.coverage }))
       .build(),
     createProcedure()
+      .path(["atlas", "ratchetHistory"])
+      .input(RatchetHistoryInput)
+      .output(RatchetHistoryOutput)
+      .meta(meta("Replay the ratchet on the last changes of local checkouts: the share that each rule and each limit refuses", CHECKOUT_READ_EFFECTS))
+      .handler(async (input) => ratchetHistory({ roots: input.paths, head: input.head, changes: input.changes }))
+      .build(),
+    createProcedure()
       .path(["atlas", "importers"])
       .input(ImportersInput)
       .output(ImportersOutput)
       .meta(meta("Give each import of a specifier in all repositories, test files included"))
       .handler(async (input) => ({ importers: (await importersOf(q, input.specifier)).slice(0, TOOL_ROW_LIMIT) }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "categorySample"])
+      .input(CategorySampleInput)
+      .output(CategoryCheckSchema)
+      .meta(meta("Draw a check of the categories of a labeler: the same number of functions of each category, with no label shown"))
+      .handler(async (input) => categorySample(q, input.labels, input.seed, input.size))
+      .build(),
+    createProcedure()
+      .path(["atlas", "categoryCheck"])
+      .input(CategoryCheckInput)
+      .output(CategoryCheckOutput)
+      .meta(meta("Give the precision and the recall of each category of a labeler from a check, with the weight of each category", NO_EFFECTS))
+      .handler(async (input) => categoryCheck(input.check, input.labels, input.target))
       .build(),
     createProcedure()
       .path(["atlas", "fanOut"])

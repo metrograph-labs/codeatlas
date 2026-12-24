@@ -3,51 +3,20 @@
  * checkout, a repository keeps its own issues in step in its own CI, with its own token and no catalog.
  */
 import { writeFileSync } from "node:fs";
-import { SpanStatusCode, trace } from "@opentelemetry/api";
-import { factsOfRepo, treeOf } from "./blobs.ts";
-import { isSafeName, ownerOfCheckout } from "./clone.ts";
-import { FACTS_VERSION } from "./facts.ts";
-import { ATLAS_SCOPE } from "./gh.ts";
-import { applyIssues, findingPrecision, findingsOfRepo, issuesOf, NEW_ISSUES_LIMIT, planIssues, type FindingPrecision, type FindingsRead, type IssuePlan } from "./issues.ts";
+import { isSafeName } from "./clone.ts";
+import { planOfFindings, scanFindings, type IssueDryRun } from "./issue-plan.ts";
+import { applyIssues, findingsOfRepo, NEW_ISSUES_LIMIT, type FindingsRead } from "./issues.ts";
 import { notes, printer } from "./print.ts";
 import { queryOf } from "./query.ts";
-import { commitTimeOf, headOf } from "./scan.ts";
-import { Catalog, readOnlyCatalog } from "./store.ts";
+import { readOnlyCatalog } from "./store.ts";
 
 const USAGE = "Usage: codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]";
 
 /** The answer of the command. */
-export interface IssuesResult extends IssuePlan {
-  readonly repo: string;
-  readonly commit: string;
+export interface IssuesResult extends IssueDryRun {
   readonly applied: boolean;
-  readonly findings: number;
   /** The address of each new issue. */
   readonly created: readonly string[];
-  readonly precision: readonly FindingPrecision[];
-}
-
-/**
- * This function scans the clean checkout `root` and gives its findings, or null for a repository with no commit. The
- * scan has one span.
- */
-export async function scanFindings(root: string, owner: string, repo: string): Promise<FindingsRead | null> {
-  return await trace.getTracer(ATLAS_SCOPE).startActiveSpan("codeatlas.issues.scan", async (span) => {
-    const db = new Catalog(":memory:");
-    try {
-      const { files, counts } = factsOfRepo(repo, root, db, treeOf(root));
-      db.putSnapshot(repo, headOf(root), new Date().toISOString(), FACTS_VERSION, files, counts, commitTimeOf(root), ownerOfCheckout(root));
-      span.setAttributes({ "codeatlas.issues.files": counts.files, "codeatlas.issues.unread": counts.errors });
-      return await findingsOfRepo(queryOf(db.db), repo, owner);
-    } catch (error) {
-      span.setAttribute("error.type", error instanceof Error ? error.name : "_OTHER");
-      span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : String(error) });
-      throw error;
-    } finally {
-      db.close();
-      span.end();
-    }
-  });
 }
 
 /** This function reads the findings of the repository from the catalog `path`. */
@@ -87,12 +56,10 @@ export async function issuesCommand(argv: readonly string[]): Promise<number> {
   const slug = `${owner}/${repo}`;
   try {
     const read = root === undefined ? await catalogFindings(db ?? "", owner, repo) : await scanFindings(root, owner, repo);
-    if (read === null) throw new Error(`There is no snapshot of ${repo}. No issue changes.`);
-    const current = await issuesOf(slug);
-    const plan = planIssues(read.findings, current, read.place, limit, read.unread);
+    const plan = await planOfFindings(slug, read, limit);
     const apply = argv.includes("--apply");
     const created = apply ? await applyIssues(slug, plan.steps) : [];
-    const result: IssuesResult = { repo: slug, commit: read.place.commit, applied: apply, findings: read.findings.length, ...plan, created, precision: findingPrecision(current) };
+    const result: IssuesResult = { ...plan, applied: apply, created };
     if (markdown !== undefined) writeFileSync(markdown, issuesMarkdown(result));
     printer.json(result);
     return 0;

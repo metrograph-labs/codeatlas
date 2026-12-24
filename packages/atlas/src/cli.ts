@@ -10,6 +10,7 @@
  * - `codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>`
  * - `codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]`
  * - `codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]`
+ * - `codeatlas category-check --labels <labels.jsonl> (--db <catalog.sqlite> --out <check.json> | --check <check.json>)`
  * - `codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>`
  * - `codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>`
  * - `codeatlas previous-trend (--owner <owners> | --owners) --repo <name> --out <trend.json> [--workflow pages.yml]`
@@ -23,6 +24,7 @@
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
  * - `codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]`
  * - `codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
+ * - `codeatlas ratchet-history --root <folder>[,<folder> ...] [--head <ref>] [--changes 40] [--out history.json] [--markdown history.md]`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
  * - `codeatlas tool <name> [<json input>] --db <catalog.sqlite>`
@@ -38,6 +40,8 @@
  *
  * The command sample draws the seeded sample of functions of `SAMPLE_PLAN` from a catalog, for the labels of Layer 2.
  * The command agreement compares two drafts of labels of the sample, and writes the kappa, the confusion and the audit.
+ * The command category-check draws the same number of functions of each category. From the second labels, it gives the
+ * precision and the recall of each category. It is the face of two procedures.
  * The command categories reads a file whose lines have two labels, and writes the precision and the recall of each category.
  * The command verdict compares the answers of the person with the audit, and writes the verdict and the labels of the truth.
  *
@@ -57,6 +61,7 @@
  * The command drift writes the drift of each repository from the template, and the share of the current repositories.
  * The command ratchet compares the functions of a change with the merge base. Its exit code is 1 for a broken rule, and 2
  * when it has no read. The default base is the commit before the change (`ratchet-base.ts`). With `--warn`, a broken rule gives a warning and the exit code 0.
+ * The command ratchet-history starts the ratchet again on the last changes of checkouts. It gives the share of each rule and each limit.
  * The command issues prints the steps that bring the issues of a repository in step with its findings. Only with
  * `--apply` does it write on GitHub. With `--root`, it scans a checkout and needs no catalog.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
@@ -84,6 +89,7 @@ import {
 import { queryOf } from "./query.ts";
 import { agreementOf, type AgreementFile, type DraftLabel } from "./agreement.ts";
 import { verdictOf, type PersonAnswer } from "./verdict.ts";
+import { categoryCheckCommand } from "./category-check-cli.ts";
 import { categoriesOf, categoryTable, homeFacts, precisionOf, precisionOfRater, raterOfText, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
 import { populationOf, sampleFile, SAMPLE_PLAN, type SampleFile } from "./sample.ts";
 import { Catalog, readOnlyCatalog } from "./store.ts";
@@ -105,6 +111,7 @@ import { issuesCommand } from "./issues-cli.ts";
 import { notes, printer } from "./print.ts";
 import { fanOutMarkdown, fanOutPlan, type PaidJudgment } from "./fan-out.ts";
 import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from "./ratchet.ts";
+import { ratchetHistoryCommand } from "./ratchet-history-cli.ts";
 import { scanRepoInto } from "./rescan.ts";
 import { conventionsBreaks, conventionsMarkdown } from "./conventions.ts";
 import { codeIndex, dimensionCatalog, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
@@ -163,6 +170,8 @@ const USAGE = `Usage:
   codeatlas sample --db <catalog.sqlite> --out <sample.json>
   codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>
   codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]
+  codeatlas category-check --labels <labels.jsonl> --db <catalog.sqlite> --out <check.json> [--seed <seed>] [--size 12]
+  codeatlas category-check --labels <labels.jsonl> --check <check.json> [--out <result.json>] [--markdown <result.md>]
   codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>
   codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]
   codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>
@@ -184,6 +193,7 @@ const USAGE = `Usage:
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
   codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
   codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
+  codeatlas ratchet-history --root <folder>[,<folder>...] [--head <ref>] [--changes 40] [--out history.json] [--markdown history.md]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
 
@@ -229,6 +239,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["verdict", verdict],
   ["reference", reference],
   ["categories", categories],
+  ["category-check", categoryCheckCommand],
   ["trend", trend],
   ["drift", drift],
   ["breaks", breaks],
@@ -245,6 +256,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["dimensions", dimensions],
   ["fresh", fresh],
   ["ratchet", ratchetCommand],
+  ["ratchet-history", ratchetHistoryCommand],
   ["issues", issuesCommand],
   ["queries", queries],
   ["mcp", mcpCommand],

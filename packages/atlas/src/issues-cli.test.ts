@@ -3,8 +3,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { delimiter, join } from "node:path";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { afterAll, describe, expect, it } from "vitest";
-import { issuesMarkdown, scanFindings, type IssuesResult } from "./issues-cli.ts";
-import { issueBody, type Finding } from "./issues.ts";
+import { scanFindings } from "./issue-plan.ts";
+import { issuesMarkdown, type IssuesResult } from "./issues-cli.ts";
+import type { Finding } from "./finding.ts";
+import { issueBody } from "./issues.ts";
 import { GitRepos } from "./testing/git-repo.ts";
 
 const repos = new GitRepos();
