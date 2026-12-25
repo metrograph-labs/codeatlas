@@ -16,6 +16,23 @@ function contextOf(files: Readonly<Record<string, string>>, changed: Readonly<Re
   return codeContext({ changed: code.filter((file) => file.path in changed), diffs: new Map(Object.entries(changed)), code, resolve: (folder, specifier) => resolveImport(folder, specifier, (path) => path in files) });
 }
 
+describe("the time of a scan", () => {
+  // A pattern that goes back over the same characters needs minutes for these texts, and then the time limit of the test stops it
+  const LONG = 400_000;
+
+  it("is linear in the spaces after the colon of a return type", () => {
+    const spaces = " ".repeat(LONG);
+    expect(spansOf(`function a():${spaces}x`)).toEqual([]);
+    expect(spansOf(`const a = ():${spaces}x`)).toEqual([]);
+    expect(spansOf(`function a():${spaces}T { }`)).toEqual(["a:1-1"]);
+    expect(spansOf(`const a = ():${spaces}T => 1;`)).toEqual(["a:1-1"]);
+  });
+
+  it("is linear in the marks of a specifier", () => {
+    expect(resolveImport("src", `./a${"#".repeat(LONG)}\n`, (path) => path === "src/a.ts")).toBe("src/a.ts");
+  });
+});
+
 describe("maskCode", () => {
   it("blanks strings, comments, regular expressions and templates, and keeps the code of a substitution", () => {
     const text = lines(`const a = "f(x) { }"; // g(y) {`, `/* h(z) {\n } */ const r = /\\(k[/(]\\)/g;`, "const t = `m(${call({ a: 1 })}) {${`n(${deep(2)}`}`;", "const half = total() / 2 / k(3);", "const slash = /[/]wrong(1)/;");

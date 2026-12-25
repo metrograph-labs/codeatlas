@@ -11,13 +11,18 @@ const BEFORE_REGEXP = "(,=:[!&|?{};+-*%<>~^";
 /** After one of these keywords, a slash starts a regular expression. */
 const WORD_BEFORE_REGEXP = /\b(?:return|typeof|case|in|of|void|yield|await)$/;
 
-/** The rest of a regular expression after its first slash: escapes, classes and other characters on one line, then the slash. */
-const REGEXP_REST = /(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])*\//y;
-
 /** This function gives the index of the slash that closes a regular expression on the same line, or -1. */
 function regExpEnd(text: string, from: number): number {
-  REGEXP_REST.lastIndex = from;
-  return REGEXP_REST.test(text) ? REGEXP_REST.lastIndex - 1 : -1;
+  let inClass = false;
+  for (let k = from; k < text.length; k++) {
+    const c = at(text, k);
+    if (c === "\n") return -1;
+    if (c === "/" && !inClass) return k;
+    if (c === "[") inClass = true;
+    if (c === "]") inClass = false;
+    if (c === "\\" && at(text, k + 1) !== "\n") k++;
+  }
+  return -1;
 }
 
 /** One pass over a text. Each method that reads a token gives true when the token starts at the current place. */

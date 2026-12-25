@@ -33,7 +33,7 @@ const EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"
  * bundler tries, and an import of `./a.js` can name `a.ts`. `fromDir` is the folder of the importer, and `has` tells if a path is there.
  */
 export function resolveImport(fromDir: string, specifier: string, has: (path: string) => boolean): string | null {
-  const full = posix.normalize(posix.join(fromDir, specifier.replace(/[?#].*$/, "")));
+  const full = posix.normalize(posix.join(fromDir, specifier.split(/[?#]/, 1)[0] ?? ""));
   if (full === ".." || full.startsWith("../")) return null;
   const stems = new Set([full, full.replace(/\.[mc]?jsx?$/, "")]);
   const names = [...stems].flatMap((stem) => [stem, ...EXTENSIONS.map((extension) => stem + extension)]);

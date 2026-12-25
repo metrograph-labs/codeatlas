@@ -78,18 +78,48 @@ function afterGeneric(mask: string, from: number): number {
   return end < 0 ? -1 : afterSpace(mask, end + 1);
 }
 
-/** A return type and the brace of the body. The type has no newline, no parenthesis and no end of a statement in it. */
-const BLOCK_START = /^\s*(?::[^;{}=()\n]*(?:\{[^{}\n]*\}[^;{}=()\n]*)*)?\s*\{/;
-/** The return type of an arrow function and its arrow. */
-const ARROW = /^\s*(?::[^=;{}()\n]*)?\s*=>/;
+/** The characters that end the text of a return type. */
+const TYPE_END = ";{}=()\n";
+
+/** This function gives the index of the next character that is in `stops`, or the length of the mask. */
+function indexOfAny(mask: string, from: number, stops: string): number {
+  let k = from;
+  while (k < mask.length && !stops.includes(at(mask, k))) k++;
+  return k;
+}
+
+/**
+ * This function gives the index of the brace that starts the body after the parameters, or -1. A return type can come first.
+ * An object type on one line can be a part of it, so the last brace that fits is the body.
+ */
+function bodyBrace(mask: string, from: number): number {
+  const first = afterSpace(mask, from);
+  if (at(mask, first) !== ":") return at(mask, first) === "{" ? first : -1;
+  let brace = -1;
+  for (let k = first + 1; ; ) {
+    const end = indexOfAny(mask, k, TYPE_END);
+    const next = afterSpace(mask, end);
+    if (at(mask, next) === "{") brace = next;
+    const close = next === end ? indexOfAny(mask, end + 1, "{}\n") : -1;
+    if (at(mask, end) !== "{" || at(mask, close) !== "}") return brace;
+    k = close + 1;
+  }
+}
+
+/** This function gives the index after the arrow that follows the parameters and an optional return type, or -1. */
+function afterArrow(mask: string, from: number): number {
+  const first = afterSpace(mask, from);
+  const arrow = at(mask, first) === ":" ? afterSpace(mask, indexOfAny(mask, first, TYPE_END)) : first;
+  return mask.startsWith("=>", arrow) ? arrow + 2 : -1;
+}
 
 /** This function gives the last character of a function with a block. `from` is the end of its name. It gives -1 with no block. */
 function blockEnd(mask: string, from: number): number {
   const open = afterGeneric(mask, afterSpace(mask, from));
   const close = open >= 0 && at(mask, open) === "(" ? closeOf(mask, open) : -1;
   if (close < 0) return -1;
-  const start = BLOCK_START.exec(mask.slice(close + 1));
-  return start === null ? -1 : closeOf(mask, close + start[0].length);
+  const brace = bodyBrace(mask, close + 1);
+  return brace < 0 ? -1 : closeOf(mask, brace);
 }
 
 /** This function gives the start of the body of the arrow function at `from`, or -1 when it is not an arrow function. */
@@ -98,8 +128,8 @@ function arrowBody(mask: string, from: number): number {
   if (start < 0) return -1;
   const parameters = at(mask, start) === "(" ? closeOf(mask, start) + 1 : start + (/^[\w$]+/.exec(mask.slice(start))?.[0].length ?? 0);
   if (parameters <= start) return -1;
-  const arrow = ARROW.exec(mask.slice(parameters));
-  return arrow === null ? -1 : afterSpace(mask, parameters + arrow[0].length);
+  const arrow = afterArrow(mask, parameters);
+  return arrow < 0 ? -1 : afterSpace(mask, arrow);
 }
 
 /** This function gives the last character of the arrow function at `from`. `head` is the index of its name. */
