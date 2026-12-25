@@ -19,6 +19,7 @@ import { planOfFindings, scanFindings, type IssueDryRun } from "./issue-plan.ts"
 import type { Finding } from "./finding.ts";
 import { findingsOfRepo, ISSUES_READ_LIMIT, type FindingPlace, type IssueStep } from "./issues.ts";
 import { fanOutPlan } from "./fan-out.ts";
+import { ATLAS_GATES, gateUse, type GateReport } from "./gates.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { HISTORY_RULES, ratchetHistory, type RatchetHistory } from "./ratchet-history.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
@@ -271,6 +272,19 @@ const ImportersInput = z.object({ specifier: z.string().min(1).describe("The imp
 
 const ImportersOutput: z.ZodType<{ importers: ImportPlace[] }> = z.object({
   importers: z.array(z.object({ repo: z.string(), path: z.string(), line: z.number(), kind: z.string() })),
+});
+
+const GatesInput = z.object({});
+
+const GatesOutput: z.ZodType<GateReport> = z.object({
+  gates: z.array(
+    z.object({
+      gate: z.enum(ATLAS_GATES),
+      users: z.array(z.object({ repo: z.string(), enforced: z.boolean().describe("False for the mode warn and for a dry run"), steps: z.array(z.object({ path: z.string(), job: z.string(), ref: z.string() })) })),
+      without: z.array(z.string()).describe("The repositories with a package and with no step of the gate"),
+    }),
+  ),
+  unread: z.array(z.object({ repo: z.string(), cause: z.string() })).describe("The repositories whose workflows have no full read"),
 });
 
 const TenetsInput = z.object({ repo: z.string().optional().describe("Only the rows of this repository. The totals stay the totals of all repositories") });
@@ -687,6 +701,13 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
         const next = chosen.slice(0, TOOL_ROW_LIMIT).map(({ subject, repo, path, name, line, endLine, copies }) => ({ subject, repo, path, name, line, endLine, copies }));
         return { subjects, paid, open, openTokens, chosen: chosen.length, tokens, next };
       })
+      .build(),
+    createProcedure()
+      .path(["atlas", "gates"])
+      .input(GatesInput)
+      .output(GatesOutput)
+      .meta(meta("Give the repositories that run each gate of the atlas in their CI, and the repositories with a package and no gate"))
+      .handler(async () => gateUse(q))
       .build(),
     createProcedure()
       .path(["atlas", "tenets"])

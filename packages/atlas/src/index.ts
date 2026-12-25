@@ -59,6 +59,8 @@ export { DEBT_KINDS, debtOf } from "./debt.ts";
 export type { Debt, DebtKind } from "./debt.ts";
 export { PULL_PAGE, ghGraphql, pullsOfOwner, pullsOfOwners } from "./pulls.ts";
 export type { GraphqlCall, OpenPull, PullsByRepo, PullsRead } from "./pulls.ts";
+export { ATLAS_GATES, ATLAS_REPO, GATE_REPOS_METRIC, gateRecordsOfRepo, gatesMarkdown, gateStepsOf, gateUse } from "./gates.ts";
+export type { AtlasGate, GateRecords, GateReport, GateStep, GateUse, GateUser } from "./gates.ts";
 export { PULL_AGE_LIMIT, TENET_CHECKS, TENETS_VERSION, debtMarkers, pullAges, tenetExport, tenetsMarkdown } from "./tenets.ts";
 export type { DebtMarker, PullAge, TenetCheck, TenetCheckId, TenetCheckRule, TenetExport, TenetRow, TenetTotal, TenetUnread } from "./tenets.ts";
 export { CATALOG_COLUMNS, CATALOG_VIEWS, queryOf } from "./query.ts";
