@@ -66,6 +66,8 @@ The atlas reads each owner of `packages/atlas/src/owners.ts`: `mark1russell7` an
 
 The command `previous-trend` reads the trend of the last deploy. It reads the Pages site of each owner, the current owner first. When each site gives 404, it reads the Pages artifact of the last deploy. Its exit code is 3 only for a repository with no deploy.
 
+The command `clone` tries a repository again after a fault of GitHub or of the network, to four tries. A fault is a 5xx, a 429, a time-out or a lost connection. The command prints the reason of git for each repository that did not clone. The exit code stays 0 when the scan can go on. It is 1 when the template or each repository did not clone, so the run stops at its cause.
+
 ## The findings as issues
 
 The command `issues` prints the steps that bring the issues of a repository in step with its findings. It writes on GitHub only with `--apply`. There are two kinds of findings:
