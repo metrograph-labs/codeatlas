@@ -20,7 +20,129 @@ shapeKey: build/index.d.ts#shapeKey
 shapeTokens: build/index.d.ts#shapeTokens
 windowHashes: build/index.d.ts#windowHashes
 
+## ./context (build/context.d.ts): names
+
+CODE_EXT: build/context.d.ts#CODE_EXT
+CONTEXT_SHARE: build/context.d.ts#CONTEXT_SHARE
+ChangedFunction: build/context.d.ts#ChangedFunction
+CodeContext: build/context.d.ts#CodeContext
+CodeFile: build/context.d.ts#CodeFile
+ContextInput: build/context.d.ts#ContextInput
+MAX_CALLEES: build/context.d.ts#MAX_CALLEES
+MAX_CALLERS: build/context.d.ts#MAX_CALLERS
+MAX_DEFINITIONS: build/context.d.ts#MAX_DEFINITIONS
+MAX_SNIPPET_LINES: build/context.d.ts#MAX_SNIPPET_LINES
+Ref: build/context.d.ts#Ref
+RenderedContext: build/context.d.ts#RenderedContext
+type Span: build/context.d.ts#Span
+calledNames: build/context.d.ts#calledNames
+changedLines: build/context.d.ts#changedLines
+codeContext: build/context.d.ts#codeContext
+functionSpans: build/context.d.ts#functionSpans
+isCode: build/context.d.ts#isCode
+maskCode: build/context.d.ts#maskCode
+renderContext: build/context.d.ts#renderContext
+renderSlice: build/context.d.ts#renderSlice
+resolveImport: build/context.d.ts#resolveImport
+
 ## Declarations
+
+### build/context.d.ts#CODE_EXT
+export declare const CODE_EXT: ReadonlySet<string>;
+
+### build/context.d.ts#CONTEXT_SHARE
+export declare const CONTEXT_SHARE = .15;
+
+### build/context.d.ts#ChangedFunction
+export interface ChangedFunction extends Ref {
+  readonly name: string;
+  readonly callees: readonly string[];
+  readonly callers: readonly string[];
+}
+
+### build/context.d.ts#CodeContext
+export interface CodeContext {
+  readonly functions: readonly ChangedFunction[];
+  readonly refs: ReadonlyMap<string, Ref>;
+  readonly texts: ReadonlyMap<string, string>;
+}
+
+### build/context.d.ts#CodeFile
+export interface CodeFile {
+  readonly path: string;
+  readonly text: string;
+}
+
+### build/context.d.ts#ContextInput
+export interface ContextInput {
+  readonly changed: readonly CodeFile[];
+  readonly diffs: ReadonlyMap<string, string>;
+  readonly code: readonly CodeFile[];
+  readonly resolve: (fromDir: string, specifier: string) => string | null;
+}
+
+### build/context.d.ts#MAX_CALLEES
+export declare const MAX_CALLEES = 8;
+
+### build/context.d.ts#MAX_CALLERS
+export declare const MAX_CALLERS = 4;
+
+### build/context.d.ts#MAX_DEFINITIONS
+export declare const MAX_DEFINITIONS = 2;
+
+### build/context.d.ts#MAX_SNIPPET_LINES
+export declare const MAX_SNIPPET_LINES = 60;
+
+### build/context.d.ts#Ref
+export interface Ref {
+  readonly path: string;
+  readonly name: string | null;
+  readonly start: number;
+  readonly end: number;
+}
+
+### build/context.d.ts#RenderedContext
+export interface RenderedContext {
+  readonly text: string;
+  readonly tokens: number;
+  readonly functions: number;
+  readonly blocks: number;
+  readonly dropped: number;
+}
+
+### build/context.d.ts#Span
+interface Span {
+  readonly name: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+### build/context.d.ts#calledNames
+export declare function calledNames(mask: string): Set<string>;
+
+### build/context.d.ts#changedLines
+export declare function changedLines(section: string): Set<number> | null;
+
+### build/context.d.ts#codeContext
+export declare function codeContext(input: ContextInput): CodeContext;
+
+### build/context.d.ts#functionSpans
+export declare function functionSpans(text: string, mask?: string): Span[];
+
+### build/context.d.ts#isCode
+export declare function isCode(path: string): boolean;
+
+### build/context.d.ts#maskCode
+export declare function maskCode(text: string): string;
+
+### build/context.d.ts#renderContext
+export declare function renderContext(context: CodeContext, paths: readonly string[], budget: number, commit?: string): RenderedContext;
+
+### build/context.d.ts#renderSlice
+export declare function renderSlice(path: string, text: string, start: number, end: number): string;
+
+### build/context.d.ts#resolveImport
+export declare function resolveImport(fromDir: string, specifier: string, has: (path: string) => boolean): string | null;
 
 ### build/index.d.ts#FunctionShape
 export interface FunctionShape {

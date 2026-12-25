@@ -61,6 +61,34 @@ An index of the tokens of many bodies is big. An index of keys is approximately 
 - `windowHashes` gives all the hashes of one length in one pass. Thus a check of many keys groups them by length.
 - A key does not change between two releases of one MAJOR version (one MINOR version before 1.0.0), so a repository can keep an index of keys.
 
+## The context of a change
+
+The entry `@mark1russell7/code-shape/context` finds the functions around a change. A guard in a caller or a callee can stop a fault that the diff shows, so a reviewer needs them. The entry works on texts, and it reads no file and starts no command.
+
+```ts
+import { codeContext, renderContext, resolveImport } from "@mark1russell7/code-shape/context";
+
+const context = codeContext({ changed, diffs, code, resolve: (folder, specifier) => resolveImport(folder, specifier, (path) => paths.has(path)) });
+const { text, tokens, dropped } = renderContext(context, changed.map((file) => file.path), 8000);
+```
+
+| Export | What it does |
+| --- | --- |
+| `codeContext(input)` | It gives each changed function, with the functions that it calls and the functions that call it. |
+| `renderContext(context, paths, budget, commit)` | It renders the context of some files as text, in blocks of at most `budget` tokens. |
+| `renderSlice(path, text, start, end)` | It renders lines of a file as a block with line numbers. |
+| `functionSpans(text, mask)` | It gives each function of a file with its first and last line: also methods, and functions inside functions. |
+| `maskCode(text)` | It replaces strings, comments and regular expressions by spaces, and each character keeps its place. |
+| `calledNames(mask)` | It gives the names that a masked text calls. |
+| `changedLines(section)` | It gives the changed lines of the section of one file in a unified diff, or null for a new file. |
+| `resolveImport(fromDir, specifier, has)` | It gives the path that a relative import names, or null. |
+| `isCode(path)` | It tells if the scan reads a file of this path. |
+
+- A callee resolves to a definition in the same file or in an import. Outside them, it resolves only when its name has one definition.
+- A caller is in the same file or in a file that imports it. In another file, it counts only when the name has one definition.
+- A name that many types have, for example `get` or `parse`, gets no callers and no callees.
+- The constants `MAX_CALLERS`, `MAX_CALLEES`, `MAX_DEFINITIONS` and `MAX_SNIPPET_LINES` are the limits. `CONTEXT_SHARE` is the share of a request that the context can take.
+
 ## Limits
 
 The tokenizer is not a parser. It does not handle these cases:

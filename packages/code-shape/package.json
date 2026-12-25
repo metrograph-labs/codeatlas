@@ -2,13 +2,15 @@
   "$schema": "https://json.schemastore.org/package",
   "name": "@mark1russell7/code-shape",
   "version": "0.0.3",
-  "description": "The light shape of a function: tokens with each name and literal replaced by its kind, and a hash, with no parser and no dependencies.",
+  "description": "The light shape of a function and the context of a change: tokens with a hash, and the callers and callees of each changed function, with no parser and no dependencies.",
   "keywords": [
     "clone",
     "duplication",
     "shape",
     "tokens",
-    "hash"
+    "hash",
+    "diff",
+    "code-review"
   ],
   "homepage": "https://github.com/metrograph-labs/codeatlas/tree/main/packages/code-shape#readme",
   "bugs": {
@@ -25,6 +27,7 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./context": "./src/context.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -39,6 +42,11 @@
         "types": "./build/index.d.ts",
         "import": "./build/index.js",
         "default": "./build/index.js"
+      },
+      "./context": {
+        "types": "./build/context.d.ts",
+        "import": "./build/context.js",
+        "default": "./build/context.js"
       },
       "./package.json": "./package.json"
     }
@@ -57,6 +65,7 @@
     "@mark1russell7/rigor-generators": "^0.1.6",
     "@types/node": "^26.6.5",
     "@vitest/coverage-v8": "^5.0.3",
+    "fast-check": "^4.11.1",
     "tsdown": "^0.23.2",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3"
