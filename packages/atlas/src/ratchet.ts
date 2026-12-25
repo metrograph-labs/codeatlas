@@ -173,6 +173,32 @@ export async function git(root: string, args: readonly string[], options: { read
 
 const commitOf = async (root: string, ref: string): Promise<string> => (await git(root, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`])).trim();
 
+/** The two commits of a change. */
+export interface ChangeRange {
+  /** The merge base of the branch that the change goes into and the changed commit. */
+  readonly base: string;
+  readonly head: string;
+}
+
+/** This function gives the two commits of a change. The default base is `defaultBase`, and the default head is `HEAD`. */
+export async function changeRange(options: { readonly root: string; readonly base?: string | undefined; readonly head?: string | undefined }): Promise<ChangeRange> {
+  const { root } = options;
+  const head = await commitOf(root, options.head ?? "HEAD");
+  const into = await commitOf(root, options.base ?? (await defaultBase((args) => git(root, args))));
+  return { base: (await git(root, ["merge-base", into, head])).trim(), head };
+}
+
+/** This function gives the files that differ between the two commits. */
+export async function changedFiles(root: string, { base, head }: ChangeRange): Promise<ChangedFile[]> {
+  return changedFilesOf(await git(root, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, head]));
+}
+
+/** This function gives the text of each blob id, from one start of git. */
+export async function textsOfBlobs(root: string, ids: Iterable<string>): Promise<Map<string, string>> {
+  const all = [...new Set(ids)];
+  return all.length === 0 ? new Map<string, string>() : blobsOf(await git(root, ["cat-file", "--batch"], { input: `${all.join("\n")}\n`, encoding: "latin1" }));
+}
+
 /** This function gives the values of each function of one source. */
 export function functionsOfSource(path: string, text: string): RatchetFunction[] {
   return factsOf(path, text).symbols.flatMap((symbol) => {
@@ -272,15 +298,14 @@ export interface ChangeRead {
 /** This function reads the changed sources outside the tests between the merge base of `base` and `head`. */
 export async function readChange(options: Omit<RatchetOptions, "coverage">): Promise<ChangeRead> {
   const { root } = options;
-  const head = await commitOf(root, options.head ?? "HEAD");
-  const base = (await git(root, ["merge-base", await commitOf(root, options.base ?? (await defaultBase((args) => git(root, args)))), head])).trim();
-  const diff = changedFilesOf(await git(root, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, head]));
+  const range = await changeRange(options);
+  const { base, head } = range;
+  const diff = await changedFiles(root, range);
   const sources = diff.filter((file) => isSource(file.path) && !TEST.test(file.path));
   const allFiles = (await git(root, ["ls-files", "-z"])).split("\0").filter((file) => file !== "");
   const marked = linguistGenerated(root, allFiles, sources.map((file) => file.path));
   const chosen = sources.filter((file) => !marked.has(file.path));
-  const ids = [...new Set(chosen.flatMap((file) => [file.before, file.after].filter((id) => id !== null)))];
-  const texts = ids.length === 0 ? new Map<string, string>() : blobsOf(await git(root, ["cat-file", "--batch"], { input: `${ids.join("\n")}\n`, encoding: "latin1" }));
+  const texts = await textsOfBlobs(root, chosen.flatMap((file) => [file.before, file.after].filter((id) => id !== null)));
   const names = await git(root, ["ls-tree", "--name-only", head, "package.json"]);
   const allowed = names.trim() === "" ? [] : allowancesOf(await git(root, ["show", `${head}:package.json`]));
 

@@ -19,6 +19,7 @@ import { planOfFindings, scanFindings, type IssueDryRun } from "./issue-plan.ts"
 import type { Finding } from "./finding.ts";
 import { findingsOfRepo, ISSUES_READ_LIMIT, type FindingPlace, type IssueStep } from "./issues.ts";
 import { fanOutPlan } from "./fan-out.ts";
+import { changeContext, CONTEXT_BUDGET, type ChangeContext } from "./change-context.ts";
 import { ATLAS_GATES, gateUse, type GateReport } from "./gates.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { HISTORY_RULES, ratchetHistory, type RatchetHistory } from "./ratchet-history.ts";
@@ -32,7 +33,7 @@ export const CATALOG_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freez
 /** The effects of `atlas.rescan`: it reads a checkout and writes the catalog. A second call with no new commit changes nothing. */
 export const CATALOG_WRITE_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs"]), writes: Object.freeze(["catalog"]), idempotent: true, destructive: false });
 
-/** The effects of `atlas.ratchet`: it reads a checkout with git and changes nothing. */
+/** The effects of `atlas.ratchet` and `atlas.changeContext`: each one reads a checkout with git and changes nothing. */
 export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["fs"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The effects of `atlas.issuePlan`: it reads the catalog or a checkout, and the issues of GitHub. It changes nothing. */
@@ -470,6 +471,22 @@ const RatchetInput = z.object({
   coverage: z.string().min(1).optional().describe("The absolute path of the folder with the coverage report of the base (coverage-final.json). With it, a hotspot cannot get more complex"),
 });
 
+const ChangeContextInput = RatchetInput.omit({ coverage: true }).extend({
+  budget: z.number().int().min(1).max(100_000).optional().describe(`The most tokens of the blocks of code. The default is ${CONTEXT_BUDGET}`),
+});
+
+const ChangeContextOutput: z.ZodType<ChangeContext> = z.object({
+  base: z.string(),
+  head: z.string(),
+  files: z.number().describe("The changed sources outside the tests"),
+  changed: z.number().describe("The changed functions of these files"),
+  functions: z.number().describe("The changed functions that have a caller or a callee"),
+  blocks: z.number().describe("The callers and callees that the text shows"),
+  dropped: z.number().describe("The callers and callees that did not fit in the budget"),
+  tokens: z.number().describe("The estimate of the tokens of the text"),
+  text: z.string().describe("The list of the changed functions, then one block of code for each caller and callee"),
+});
+
 const RatchetNumbers = z.object({ cognitive: z.number(), cyclomatic: z.number(), depth: z.number() });
 
 const RatchetRows = z.array(
@@ -661,6 +678,13 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(RatchetOutput)
       .meta(meta("Check a change before its pull request: no new function over a limit, and no rise of the total excess of the repository", CHECKOUT_READ_EFFECTS))
       .handler(async (input) => ratchet({ root: input.path, base: input.base, head: input.head, coverage: input.coverage }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "changeContext"])
+      .input(ChangeContextInput)
+      .output(ChangeContextOutput)
+      .meta(meta("Give the code around a change in a local checkout: the functions that each changed function calls, and the functions that call it. Read it before you review a diff", CHECKOUT_READ_EFFECTS))
+      .handler(async (input) => changeContext({ root: input.path, base: input.base, head: input.head, budget: input.budget }))
       .build(),
     createProcedure()
       .path(["atlas", "ratchetHistory"])

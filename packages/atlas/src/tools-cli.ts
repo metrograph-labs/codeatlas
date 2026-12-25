@@ -18,6 +18,7 @@ export const MCP_INSTRUCTIONS: string =
   "Before you write a helper, call atlas.find with its name: it gives the copies of each function and the home of its name. " +
   "atlas.copies gives the copies of one function, atlas.near gives the functions that differ from it by some statements, atlas.homes gives the functions outside their homes, and atlas.importers gives the users of a package. " +
   "atlas.tenets gives the counts of the quality checks of each repository, as the open debt markers and the age of the open pull requests. " +
+  "Before you review a diff, call atlas.changeContext with the path of the checkout: it gives the callers and the callees of each changed function. " +
   "With --write, atlas.rescan scans one repository again from a local clone after a change, so the answers are current.";
 
 const flag = (argv: readonly string[], name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);

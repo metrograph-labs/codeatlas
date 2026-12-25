@@ -185,6 +185,8 @@ export type { IssuesResult } from "./issues-cli.ts";
 export { CI_BASE_VARIABLE, defaultBase } from "./ratchet-base.ts";
 export type { GitCall } from "./ratchet-base.ts";
 export { RATCHET_CHECKS_METRIC, RATCHET_DIMENSIONS, RATCHET_DURATION_METRIC, RATCHET_LIMITS, RATCHET_VERSION, allowancesOf, blobsOf, changedFilesOf, compareRatchet, crossedOf, earlierForms, functionsOfSource, ratchet, ratchetAnnotations, ratchetMarkdown, ratchetVerdict } from "./ratchet.ts";
+export { CONTEXT_BUDGET, CONTEXT_DURATION_METRIC, CONTEXT_PARTS_METRIC, changeContext } from "./change-context.ts";
+export type { ChangeContext, ChangeContextOptions } from "./change-context.ts";
 export { HISTORY_CHANGES, HISTORY_CHANGES_METRIC, HISTORY_DURATION_METRIC, HISTORY_LIMITS, HISTORY_MIN_COMPARED, HISTORY_RULES, RATCHET_HISTORY_VERSION, brokenRules, ratchetHistory, ratchetHistoryMarkdown } from "./ratchet-history.ts";
 export type { HistoryBreak, HistoryNoRead, HistoryRepo, HistoryRule, HistoryShare, LimitShare, RatchetHistory, RatchetHistoryOptions } from "./ratchet-history.ts";
 export type { ChangedFile, RatchetAllowance, RatchetComparison, RatchetDimension, RatchetFunction, RatchetOptions, RatchetReport, RatchetRow, RatchetUnread, RatchetValues, RatchetVerdict } from "./ratchet.ts";
