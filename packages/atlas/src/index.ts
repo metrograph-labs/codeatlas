@@ -8,10 +8,14 @@ export { OUTSIDE_DURATION_METRIC, PAGE_HOSTS, SERVICES, SERVICE_SUFFIXES, isPage
 export type { OutsideCount, OutsideReport, OutsideRepo, OutsideRow, UnreadFile } from "./outside-use.ts";
 export { CHURN_DAYS, churnLogArgs, churnOfLog, churnOfRepo, isShallow } from "./churn.ts";
 export type { FileChurn } from "./churn.ts";
-export { CLONE_ARGS, cloneUrl, clonePublic, isSafeName, listArgs, originOf, ownedRepos, ownerMap, ownerOfCheckout, ownerOfRemote, ownersOption, publicNames, repoNames } from "./clone.ts";
-export type { OwnedRepo } from "./clone.ts";
+export { CLONE_ARGS, clonePublic, cloneStop, cloneUrl, isSafeName, listArgs, originOf, ownedRepos, ownerMap, ownerOfCheckout, ownerOfRemote, ownersOption, publicNames, repoNames } from "./clone.ts";
+export type { CloneResult, FailedClone, OwnedRepo } from "./clone.ts";
 export { ATLAS_SCOPE, GH_BACKOFF, GH_DOWNLOAD_TIMEOUT_MS, GH_DURATION_METRIC, GH_TIMEOUT_MS, GH_TRIES, GH_TRIES_METRIC, GhError, gh, ghCommand, ghFault } from "./gh.ts";
 export type { GhCall, GhFault, GhOptions } from "./gh.ts";
+export { CLONE_STALL_S, CLONE_TIMEOUT_MS, GIT_DURATION_METRIC, GIT_TRIES_METRIC, GitError, gitClone, gitFault } from "./git-clone.ts";
+export type { GitCloneOptions } from "./git-clone.ts";
+export { CALL_BACKOFF, CALL_TRIES, CallError, callWithTries } from "./tries.ts";
+export type { CallFault, TriedCall, TriedProgram, TryOptions } from "./tries.ts";
 export { LOGINS, OWNERS, sharedNames } from "./owners.ts";
 export type { Owner } from "./owners.ts";
 export { DEFAULT_IO, FIRST_DEPLOY_EXIT, PAGES_ARTIFACT, TREND_PATH, artifactArgs, lastRunArgs, previousTrend, trendUrls } from "./previous-trend.ts";

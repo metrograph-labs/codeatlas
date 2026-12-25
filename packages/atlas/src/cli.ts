@@ -96,7 +96,7 @@ import { Catalog, readOnlyCatalog } from "./store.ts";
 import { addPoint, filterTrend, trendPoint } from "./trend.ts";
 import { querySet } from "./query-set.ts";
 import { factsMarkdown, factsSummary, gateVerdict, type GateVerdict } from "./summary.ts";
-import { clonePublic, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type OwnedRepo } from "./clone.ts";
+import { clonePublic, cloneStop, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type CloneResult, type OwnedRepo } from "./clone.ts";
 import { apiKinds, apiKindsMarkdown, ghFiles, type ApiKindsReport } from "./api-kinds.ts";
 import { gh } from "./gh.ts";
 import { gatesMarkdown, gateUse } from "./gates.ts";
@@ -262,32 +262,38 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["queries", queries],
   ["mcp", mcpCommand],
   ["tool", toolCommand],
+  ["clone", cloneCommand],
 ]);
+
+/** This function clones the public repositories of the owners. A run that cannot scan them ends with 1 and the reason. */
+async function cloneCommand(rest: readonly string[]): Promise<number> {
+  const owners = ownersOrExit(rest);
+  if (typeof owners === "number") return owners;
+  const into = rest.includes("--into") ? rest[rest.indexOf("--into") + 1] : undefined;
+  if (into === undefined) {
+    notes.line(USAGE);
+    return 2;
+  }
+  // With --only, the clone takes the repositories of that file, one name on each line, and the template
+  const onlyFile = rest.includes("--only") ? rest[rest.indexOf("--only") + 1] : undefined;
+  const only = onlyFile === undefined ? undefined : new Set([TEMPLATE_REPO, ...repoNames(readFileSync(onlyFile, "utf8"))]);
+  let result: CloneResult;
+  try {
+    // The template gets its history, so the drift reads the content of each pin
+    result = await clonePublic(owners, into, notes.line, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only);
+  } catch (error) {
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    return 1;
+  }
+  for (const { name, reason } of result.failed) printer.line(`::warning::${name} did not clone: ${reason}`);
+  const stop = cloneStop(result, [TEMPLATE_REPO]);
+  if (stop === undefined) return 0;
+  printer.line(`::error::${stop}`);
+  return 1;
+}
 
 async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
-  if (command === "clone") {
-    const owners = ownersOrExit(rest);
-    if (typeof owners === "number") return owners;
-    const into = rest.includes("--into") ? rest[rest.indexOf("--into") + 1] : undefined;
-    if (into === undefined) {
-      notes.line(USAGE);
-      return 2;
-    }
-    // With --only, the clone takes the repositories of that file, one name on each line, and the template
-    const onlyFile = rest.includes("--only") ? rest[rest.indexOf("--only") + 1] : undefined;
-    const only = onlyFile === undefined ? undefined : new Set([TEMPLATE_REPO, ...repoNames(readFileSync(onlyFile, "utf8"))]);
-    let failed: string[];
-    try {
-      // The template gets its history, so the drift reads the content of each pin
-      ({ failed } = await clonePublic(owners, into, notes.line, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only));
-    } catch (error) {
-      printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
-      return 1;
-    }
-    for (const name of failed) printer.line(`::warning::${name} did not clone`);
-    return 0;
-  }
   const run = COMMANDS.get(command ?? "");
   if (run !== undefined) return run(rest);
   if (command !== "build") {
