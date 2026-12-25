@@ -8,13 +8,17 @@
 
 FunctionShape: build/index.d.ts#FunctionShape
 MIN_SHAPE_TOKENS: build/index.d.ts#MIN_SHAPE_TOKENS
+ShapeKey: build/index.d.ts#ShapeKey
 ShapeOptions: build/index.d.ts#ShapeOptions
 TYPESCRIPT_READ: build/index.d.ts#TYPESCRIPT_READ
 bodyTokens: build/index.d.ts#bodyTokens
 containsShape: build/index.d.ts#containsShape
+containsShapeKey: build/index.d.ts#containsShapeKey
 functionsOf: build/index.d.ts#functionsOf
 shapeHash: build/index.d.ts#shapeHash
+shapeKey: build/index.d.ts#shapeKey
 shapeTokens: build/index.d.ts#shapeTokens
+windowHashes: build/index.d.ts#windowHashes
 
 ## Declarations
 
@@ -27,6 +31,12 @@ export interface FunctionShape {
 
 ### build/index.d.ts#MIN_SHAPE_TOKENS
 export declare const MIN_SHAPE_TOKENS = 16;
+
+### build/index.d.ts#ShapeKey
+export interface ShapeKey {
+  readonly length: number;
+  readonly hash: string;
+}
 
 ### build/index.d.ts#ShapeOptions
 export interface ShapeOptions {
@@ -42,11 +52,20 @@ export declare function bodyTokens(tokens: readonly string[]): readonly string[]
 ### build/index.d.ts#containsShape
 export declare function containsShape(haystack: readonly string[], needle: readonly string[]): boolean;
 
+### build/index.d.ts#containsShapeKey
+export declare function containsShapeKey(haystack: readonly string[], key: ShapeKey): boolean;
+
 ### build/index.d.ts#functionsOf
 export declare function functionsOf(source: string, options?: ShapeOptions): FunctionShape[];
 
 ### build/index.d.ts#shapeHash
 export declare function shapeHash(tokens: readonly string[]): string;
 
+### build/index.d.ts#shapeKey
+export declare function shapeKey(tokens: readonly string[]): ShapeKey;
+
 ### build/index.d.ts#shapeTokens
 export declare function shapeTokens(source: string, options?: ShapeOptions): string[];
+
+### build/index.d.ts#windowHashes
+export declare function windowHashes(haystack: readonly string[], length: number): string[];

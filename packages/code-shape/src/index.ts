@@ -230,6 +230,99 @@ export function containsShape(haystack: readonly string[], needle: readonly stri
   return false;
 }
 
+/**
+ * The key of a shape: its count of tokens and a rolling hash of its tokens. A key is approximately 20 bytes, so an index of keys
+ * is much smaller than an index of tokens. Two shapes with one key are the same shape, with a chance of a false match
+ * of approximately 1 in 2^52 for each comparison.
+ */
+export interface ShapeKey {
+  readonly length: number;
+  readonly hash: string;
+}
+
+/** The two prime moduli of the rolling hash. Each is under 2^26, so each product of two residues is exact in a number. */
+const KEY_PRIMES: readonly [number, number] = [67108859, 67108837];
+
+/** The bases of the rolling hash, one for each modulus. */
+const KEY_BASES: readonly [number, number] = [40503, 65599];
+
+/** This function gives the value of a token for the rolling hash: the 32-bit FNV-1a hash of its text. */
+function tokenValue(token: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < token.length; index++) {
+    hash ^= token.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/** This function gives `base` to the power `exponent`, modulo `prime`. */
+function powerOf(base: number, exponent: number, prime: number): number {
+  let result = 1;
+  for (let index = 0; index < exponent; index++) result = (result * base) % prime;
+  return result;
+}
+
+/** This function gives the text of the two residues of a hash, in base 36. */
+function keyText(first: number, second: number): string {
+  return (first * 2 ** 26 + second).toString(36);
+}
+
+/**
+ * This function gives the key of a shape: its count of tokens and the rolling hash of all its tokens. `windowHashes`
+ * gives the same hash for each run of the same tokens in a bigger shape.
+ */
+export function shapeKey(tokens: readonly string[]): ShapeKey {
+  const [firstPrime, secondPrime] = KEY_PRIMES;
+  const [firstBase, secondBase] = KEY_BASES;
+  let first = 0;
+  let second = 0;
+  for (const token of tokens) {
+    const value = tokenValue(token);
+    first = (first * firstBase + (value % firstPrime)) % firstPrime;
+    second = (second * secondBase + (value % secondPrime)) % secondPrime;
+  }
+  return { length: tokens.length, hash: keyText(first, second) };
+}
+
+/**
+ * This function gives the hash of each contiguous run of `length` tokens of `haystack`, in the order of the start of
+ * the run. The hash of a run is the `hash` of the `shapeKey` of its tokens. A run longer than the haystack gives no hash.
+ * The time is linear in the count of the tokens, not in the count multiplied by `length`.
+ */
+export function windowHashes(haystack: readonly string[], length: number): string[] {
+  if (!Number.isInteger(length) || length < 1 || length > haystack.length) return [];
+  const [firstPrime, secondPrime] = KEY_PRIMES;
+  const [firstBase, secondBase] = KEY_BASES;
+  const firstTop = powerOf(firstBase, length - 1, firstPrime);
+  const secondTop = powerOf(secondBase, length - 1, secondPrime);
+  const values = haystack.map(tokenValue);
+  const hashes: string[] = [];
+  let first = 0;
+  let second = 0;
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index] as number;
+    if (index >= length) {
+      const old = values[index - length] as number;
+      first = (first - ((old % firstPrime) * firstTop) % firstPrime + firstPrime) % firstPrime;
+      second = (second - ((old % secondPrime) * secondTop) % secondPrime + secondPrime) % secondPrime;
+    }
+    first = (first * firstBase + (value % firstPrime)) % firstPrime;
+    second = (second * secondBase + (value % secondPrime)) % secondPrime;
+    if (index >= length - 1) hashes.push(keyText(first, second));
+  }
+  return hashes;
+}
+
+/**
+ * This function tells if a run of `haystack` has the key `key`: the hash form of `containsShape`. Thus an index needs
+ * only the key of a body, not its tokens. A key under `MIN_SHAPE_TOKENS` tokens gives false, as in `containsShape`.
+ */
+export function containsShapeKey(haystack: readonly string[], key: ShapeKey): boolean {
+  if (key.length < MIN_SHAPE_TOKENS) return false;
+  return windowHashes(haystack, key.length).includes(key.hash);
+}
+
 const OPEN: ReadonlySet<string> = new Set(["(", "[", "{", "${"]);
 const CLOSE: ReadonlySet<string> = new Set([")", "]", "}"]);
 

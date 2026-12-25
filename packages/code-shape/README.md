@@ -21,6 +21,9 @@ for (const { name, line, tokens } of functionsOf(source, { typescript: true })) 
 | `shapeHash(tokens)` | It gives the SHA-256 hash, in hex, of the tokens joined by a space. |
 | `containsShape(haystack, needle)` | It tells if the needle is a contiguous run of the haystack. A needle under `MIN_SHAPE_TOKENS` gives false. |
 | `bodyTokens(tokens)` | It gives the tokens in the braces of a function, with no first `return`. Use it to find a body that is part of a bigger function. |
+| `shapeKey(tokens)` | It gives the key of a shape: its count of tokens and a rolling hash of the tokens, in base 36. |
+| `windowHashes(haystack, length)` | It gives the hash of each contiguous run of `length` tokens. A run with the tokens of a shape has the hash of its key. |
+| `containsShapeKey(haystack, key)` | It is `containsShape` with only the key of the needle. A key under `MIN_SHAPE_TOKENS` tokens gives false. |
 | `MIN_SHAPE_TOKENS` | It is the token count under which a function has no shape for a match. Its value is 16. |
 
 ## The tokens
@@ -48,6 +51,15 @@ The tokens of a function are the tokens of its parameters and its body. `async` 
 - A single parameter with no parentheses gets parentheses.
 - Each `;` and each trailing comma goes.
 - Parentheses around one token go when they hold no call and no condition. Thus `(value as Fields)` after the removal of the types equals `value`.
+
+## Keys
+
+An index of the tokens of many bodies is big. An index of keys is approximately 20 bytes for each body, for each length.
+
+- The rolling hash has two prime moduli under 2^26, so each step is exact in a JavaScript number. The hash is 52 bits.
+- The chance of a false match is approximately 1 in 2^52 for each comparison of a run and a key.
+- `windowHashes` gives all the hashes of one length in one pass. Thus a check of many keys groups them by length.
+- A key does not change between two releases of one MAJOR version (one MINOR version before 1.0.0), so a repository can keep an index of keys.
 
 ## Limits
 
