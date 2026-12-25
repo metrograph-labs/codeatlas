@@ -25,11 +25,11 @@ const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : u
 const issue = issues.find((one) => String(one.number) === rest[0]);
 const verbs = {
   "label create": () => {},
-  "issue list": () => console.log(JSON.stringify(issues)),
+  "issue list": () => fs.writeSync(1, JSON.stringify(issues) + "\\n"),
   "issue create": () => {
     const number = issues.length + 1;
     issues.push({ number, state: "OPEN", title: option("--title"), body: option("--body"), labels: [{ name: option("--label") }] });
-    console.log("https://github.com/" + option("--repo") + "/issues/" + number);
+    fs.writeSync(1, "https://github.com/" + option("--repo") + "/issues/" + number + "\\n");
   },
   "issue edit": () => {
     issue.title = option("--title") ?? issue.title;
