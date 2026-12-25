@@ -13,6 +13,7 @@ import type { ManifestRecord } from "./manifests.ts";
 import { statementText } from "./near.ts";
 import type { LockfileRecord } from "./lockfiles.ts";
 import type { RoadmapRecord } from "./roadmaps.ts";
+import type { GateRecords } from "./gates.ts";
 import type { StampCheck, TemplateRecords, TemplateVersions } from "./templates.ts";
 import type { ConventionsCheck } from "./conventions.ts";
 import type { CoverageRun } from "./coverage.ts";
@@ -183,6 +184,14 @@ CREATE TABLE IF NOT EXISTS open_pull (
 -- A read of a snapshot that failed, with its cause: the table that it fills is its subject
 CREATE TABLE IF NOT EXISTS read_miss (
   snapshot TEXT NOT NULL REFERENCES snapshot(id), subject TEXT NOT NULL, cause TEXT NOT NULL, PRIMARY KEY (snapshot, subject)
+);
+-- The gates of the atlas in the workflows of the repository. A snapshot with no gate_run row has no read
+CREATE TABLE IF NOT EXISTS gate_run (
+  snapshot TEXT PRIMARY KEY REFERENCES snapshot(id), error TEXT
+);
+CREATE TABLE IF NOT EXISTS gate_step (
+  snapshot TEXT NOT NULL REFERENCES snapshot(id), n INTEGER NOT NULL, path TEXT NOT NULL, job TEXT NOT NULL, gate TEXT NOT NULL,
+  ref TEXT NOT NULL, enforced INTEGER NOT NULL, PRIMARY KEY (snapshot, n)
 );
 CREATE TABLE IF NOT EXISTS label (
   subject TEXT NOT NULL, task TEXT NOT NULL, "by" TEXT NOT NULL, label TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (subject, task, "by")
@@ -464,6 +473,16 @@ export class Catalog {
       const file = this.db.prepare("INSERT INTO template_file (snapshot, path, oid, hash) VALUES (?, ?, ?, ?)");
       for (const p of records.pins) pin.run(snapshot, p.path, p.line, p.target, p.ref);
       for (const f of records.files) file.run(snapshot, f.path, f.oid, f.hash);
+    });
+  }
+
+  /** This method puts the gates of the workflows of the snapshot `snapshot` in place of its old ones. */
+  putGates(snapshot: string, records: GateRecords): void {
+    transaction(this.db, () => {
+      for (const table of ["gate_run", "gate_step"]) this.db.prepare(`DELETE FROM ${table} WHERE snapshot = ?`).run(snapshot);
+      this.db.prepare("INSERT INTO gate_run (snapshot, error) VALUES (?, ?)").run(snapshot, records.error);
+      const step = this.db.prepare("INSERT INTO gate_step (snapshot, n, path, job, gate, ref, enforced) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      records.steps.forEach((s, n) => step.run(snapshot, n, s.path, s.job, s.gate, s.ref, s.enforced ? 1 : 0));
     });
   }
 

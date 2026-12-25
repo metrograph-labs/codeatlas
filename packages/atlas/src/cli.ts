@@ -99,6 +99,7 @@ import { factsMarkdown, factsSummary, gateVerdict, type GateVerdict } from "./su
 import { clonePublic, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type OwnedRepo } from "./clone.ts";
 import { apiKinds, apiKindsMarkdown, ghFiles, type ApiKindsReport } from "./api-kinds.ts";
 import { gh } from "./gh.ts";
+import { gatesMarkdown, gateUse } from "./gates.ts";
 import { outsideMarkdown, outsideUse, type OutsideReport } from "./outside-use.ts";
 import { corpusSizeMarkdown, readCorpusSize, type CorpusSize } from "./size.ts";
 import { DEFAULT_IO, FIRST_DEPLOY_EXIT, previousTrend } from "./previous-trend.ts";
@@ -717,8 +718,8 @@ async function queries(argv: readonly string[]): Promise<number> {
   }
 }
 /**
- * This function writes the drift from the template of the catalog `--db` as JSON and as Markdown. With `--gate`, it
- * fails when the p90 of the pin age is over the limit.
+ * This function writes the drift from the template of the catalog `--db` as JSON and as Markdown. The report has the use
+ * of the gates of the atlas too. With `--gate`, it fails when the p90 of the pin age is over the limit.
  */
 async function drift(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -730,12 +731,12 @@ async function drift(argv: readonly string[]): Promise<number> {
   const catalog = readOnlyCatalog(db);
   try {
     const q = queryOf(catalog);
-    const [freshness, stamp, lag, all] = [await pinFreshness(q), await stampFreshness(q), await pinLag(q), await templateDrift(q)];
+    const [freshness, stamp, lag, all, gates] = [await pinFreshness(q), await stampFreshness(q), await pinLag(q), await templateDrift(q), await gateUse(q)];
     const age = await pinAge(q, { at: new Date().toISOString() });
     const out = option("--out");
     const markdown = option("--markdown");
-    if (out !== undefined) writeFileSync(out, `${JSON.stringify({ age, pins: freshness, stamp, lag, drift: all })}\n`);
-    if (markdown !== undefined) writeFileSync(markdown, driftMarkdown(freshness, stamp, lag, age));
+    if (out !== undefined) writeFileSync(out, `${JSON.stringify({ age, pins: freshness, stamp, lag, drift: all, gates })}\n`);
+    if (markdown !== undefined) writeFileSync(markdown, `${driftMarkdown(freshness, stamp, lag, age)}\n${gatesMarkdown(gates)}`);
     const line = (current: number, behind: number): string => `${current} of ${current + behind}`;
     const median = lag.median === null ? "not known" : `${lag.median.behind} commits, ${lag.median.days} days`;
     const days = (value: number | null): string => (value === null ? "not known" : `${value} days`);

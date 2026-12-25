@@ -56,13 +56,14 @@ export interface ScanCounts {
 }
 
 /**
- * The files of the tree of HEAD, from `git ls-tree`. The blob id comes from git, so the scan hashes nothing.
+ * The files of the tree of the commit `ref`, from `git ls-tree`. The default is HEAD.
+ * The blob id comes from git, so the scan hashes nothing.
  * A link (mode 120000) and a submodule (a commit) are not blobs of source: the function skips them. An empty
  * repository has no HEAD, so its tree is empty.
  */
-export function treeOf(root: string): TreeEntry[] {
-  if (headOf(root) === null) return [];
-  const out = execFileSync("git", ["-C", root, "ls-tree", "-r", "-z", "--long", "HEAD"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+export function treeOf(root: string, ref = "HEAD"): TreeEntry[] {
+  if (ref === "HEAD" && headOf(root) === null) return [];
+  const out = execFileSync("git", ["-C", root, "ls-tree", "-r", "-z", "--long", "--end-of-options", ref], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   const entries: TreeEntry[] = [];
   for (const line of out.split("\0")) {
     // <mode> SP <type> SP <object> SP+ <size> TAB <path>

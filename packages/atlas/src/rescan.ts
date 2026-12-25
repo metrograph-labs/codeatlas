@@ -6,6 +6,7 @@ import { factsOfRepo, treeOf, type ScanCounts } from "./blobs.ts";
 import { CHURN_DAYS, churnOfRepo } from "./churn.ts";
 import { originOf, ownerOfCheckout } from "./clone.ts";
 import { FACTS_VERSION } from "./facts.ts";
+import { gateRecordsOfRepo } from "./gates.ts";
 import { lockfilesOfRepo } from "./lockfiles.ts";
 import { manifestsOfRepo } from "./manifests.ts";
 import { roadmapsOfRepo } from "./roadmaps.ts";
@@ -26,7 +27,7 @@ export interface RepoScanResult {
 
 /**
  * This function scans the repository `name` at the clean checkout `root` into the catalog. It writes its snapshot,
- * its manifests, its lockfiles, its roadmaps, its template records and its conventions check. `keep` is the list of the files that the stamp copies.
+ * its manifests, its lockfiles, its roadmaps, its template records, its gates and its conventions check. `keep` is the list of the files that the stamp copies.
  * The owner of the repository comes from the remote `origin` of the checkout.
  */
 export function scanRepoInto(db: Catalog, name: string, root: string, keep: readonly string[], scannedAt: string): RepoScanResult {
@@ -41,6 +42,7 @@ export function scanRepoInto(db: Catalog, name: string, root: string, keep: read
   if (churn !== null) db.putChurn(snapshot, CHURN_DAYS, scannedAt, churn);
   const records = templateRecordsOfRepo(root, keep, tree);
   db.putTemplateRecords(snapshot, records);
+  db.putGates(snapshot, gateRecordsOfRepo(name, root, tree));
   const conventions = conventionsCheckOfRepo(root);
   if (!("error" in conventions)) db.putConventionsCheck(snapshot, conventions);
   return { snapshot, commit, records, counts: scan.counts, conventions: "error" in conventions ? conventions.error : null };
