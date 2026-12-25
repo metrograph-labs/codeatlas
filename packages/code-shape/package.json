@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package",
   "name": "@mark1russell7/code-shape",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "The light shape of a function and the context of a change: tokens with a hash, and the callers and callees of each changed function, with no parser and no dependencies.",
   "keywords": [
     "clone",
