@@ -85,6 +85,18 @@ describe("gitClone", () => {
     expect(seen.calls).toHaveLength(CALL_TRIES);
   });
 
+  it("does not start a slow clone again after the time limit, and leaves no folder", async () => {
+    const target = join(folder(), "a");
+    let starts = 0;
+    const run = async (): Promise<CommandResult> => {
+      starts += 1;
+      mkdirSync(target);
+      return { ...result("stopped"), timedOut: true };
+    };
+    expect(await errorOf(gitClone("u", target, [], { ...scripted("").options, run }))).toMatchObject({ transient: false, message: "git clone failed: The time-out of 900 s stopped git clone." });
+    expect([starts, existsSync(target)]).toEqual([1, false]);
+  });
+
   it("refuses a folder that exists, and keeps it", async () => {
     const target = folder();
     const { options, seen } = scripted(NOT_FOUND);
@@ -127,6 +139,7 @@ describe("gitFault", () => {
       "fatal: unable to access 'https://github.com/o/a.git/': Could not resolve host: github.com",
       "fatal: unable to access 'https://github.com/o/a.git/': Failed to connect to github.com port 443 after 130 ms: Couldn't connect to server",
       "fatal: unable to access 'https://github.com/o/a.git/': Recv failure: Connection reset by peer",
+      "fatal: unable to access 'https://github.com/o/a.git/': Operation too slow. Less than 1 bytes/sec transferred the last 120 seconds",
       "fatal: early EOF",
       "fatal: the remote end hung up unexpectedly",
     ]) {
@@ -179,14 +192,14 @@ describe.skipIf(process.platform === "win32")("the command clone", () => {
       chmodSync(join(bin, name), 0o755);
     };
     program("gh", "printf 'a\\ntemplate\\n'");
-    program("git", `printf %s "$GIT_TERMINAL_PROMPT" > '${prompt}'\nfor target; do :; done\ncase "$target" in\n  */${lost}) echo 'remote: Repository not found.' >&2; exit 128 ;;\nesac\nmkdir -p "$target"`);
+    program("git", `printf %s "$GIT_TERMINAL_PROMPT $GIT_HTTP_LOW_SPEED_TIME" > '${prompt}'\nfor target; do :; done\ncase "$target" in\n  */${lost}) echo 'remote: Repository not found.' >&2; exit 128 ;;\nesac\nmkdir -p "$target"`);
     const run = spawnSync(process.execPath, [join(import.meta.dirname, "cli.ts"), "clone", "--owner", "o", "--into", into], { encoding: "utf8", env: { ...process.env, PATH: `${bin}${delimiter}${process.env["PATH"] ?? ""}` } });
     return { status: run.status, stdout: run.stdout, into, prompt: readFileSync(prompt, "utf8") };
   }
 
-  it("ends with 0 and a warning for one repository, and asks for no password", { timeout: 20_000 }, () => {
+  it("ends with 0 and a warning for one repository, asks for no password and stops a lost connection", { timeout: 20_000 }, () => {
     const out = clone("a");
-    expect([out.status, out.stdout, out.prompt]).toEqual([0, "::warning::a did not clone: git clone failed: remote: Repository not found.\n", "0"]);
+    expect([out.status, out.stdout, out.prompt]).toEqual([0, "::warning::a did not clone: git clone failed: remote: Repository not found.\n", "0 120"]);
     expect(existsSync(join(out.into, "template"))).toBe(true);
   });
 

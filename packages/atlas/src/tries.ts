@@ -72,6 +72,8 @@ export interface TriedCall extends TryOptions {
   readonly command: string;
   /** The time limit of one try, in milliseconds. */
   readonly timeoutMs: number;
+  /** True when a call that its time limit stopped starts again. The default is true. */
+  readonly retryTimeout?: boolean | undefined;
   /** More attributes of the span. The metrics do not get them. */
   readonly attributes?: Readonly<Record<string, string>> | undefined;
   /** This function starts the program one time. */
@@ -102,7 +104,7 @@ export async function callWithTries(program: TriedProgram, call: TriedCall): Pro
         return result.stdout;
       }
       const reason = result.timedOut === true ? `The time-out of ${timeoutMs / 1000} s stopped ${command}.` : result.truncated === undefined ? result.stderr : `The output of ${command} is longer than the limit.`;
-      const fault: CallFault = result.timedOut === true ? { status: null, transient: true } : result.truncated === undefined ? program.fault(reason) : { status: null, transient: false };
+      const fault: CallFault = result.timedOut === true ? { status: null, transient: call.retryTimeout ?? true } : result.truncated === undefined ? program.fault(reason) : { status: null, transient: false };
       const error = new program.error(command, reason, fault);
       tries.add(1, { [`${prefix}.command`]: command, [`${prefix}.outcome`]: error.transient ? "transient" : "failed" });
       if (error.transient && attempt < CALL_TRIES) {

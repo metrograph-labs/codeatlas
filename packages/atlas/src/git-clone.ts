@@ -6,8 +6,14 @@ import { existsSync, rmSync } from "node:fs";
 import { runCommand, type CommandResult } from "@procedures/shell/command";
 import { CallError, callWithTries, type CallFault, type TryOptions } from "./tries.ts";
 
-/** The time limit of one try of a clone. */
-export const CLONE_TIMEOUT_MS: number = 300_000;
+/**
+ * The time limit of a clone, for the case that git itself does not end. A clone that is slow and goes on must not start
+ * again from zero, so this limit gives no new try. `CLONE_STALL_S` finds a lost connection before it.
+ */
+export const CLONE_TIMEOUT_MS: number = 900_000;
+
+/** The seconds with no data after which git stops a transfer. That is a fault of the network, so the clone starts again. */
+export const CLONE_STALL_S: number = 120;
 
 /** The metric that counts the tries of a clone, by the outcome of the try. */
 export const GIT_TRIES_METRIC: string = "codeatlas.git.tries";
@@ -27,7 +33,7 @@ const STATUS = /\b(?:returned error|HTTP(?: code)?):? (\d{3})\b/;
 
 /** The faults of the network in the words of git, of curl and of the TLS library. */
 const NETWORK_FAULT =
-  /could not resolve host|couldn't connect to server|failed to connect to|connection (?:reset|refused|closed|timed out)|time(?:d )?-?out\b|early EOF|unexpected disconnect|the remote end hung up|RPC failed|empty reply from server|unexpected EOF|gnutls_handshake|SSL_(?:connect|read)|TLS connect error/i;
+  /could not resolve host|couldn't connect to server|failed to connect to|connection (?:reset|refused|closed|timed out)|time(?:d )?-?out\b|early EOF|unexpected disconnect|the remote end hung up|RPC failed|empty reply from server|unexpected EOF|gnutls_handshake|SSL_(?:connect|read)|TLS connect error|operation too slow/i;
 
 /**
  * This function reads the fault of an error output of git. The first HTTP status decides: a 5xx and a 429 are transient.
@@ -47,7 +53,7 @@ export interface GitCloneOptions extends TryOptions {
 }
 
 // The words of a fault are English only with the locale C
-const start = (args: readonly string[], timeoutMs: number): Promise<CommandResult> => runCommand("git", { args, timeout: timeoutMs, env: { GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" } });
+const start = (args: readonly string[], timeoutMs: number): Promise<CommandResult> => runCommand("git", { args, timeout: timeoutMs, env: { GIT_TERMINAL_PROMPT: "0", GIT_HTTP_LOW_SPEED_LIMIT: "1", GIT_HTTP_LOW_SPEED_TIME: String(CLONE_STALL_S), LC_ALL: "C" } });
 
 /**
  * This function clones `url` into the new folder `target`, with the arguments `args`. It throws a `GitError` with the
@@ -61,6 +67,7 @@ export async function gitClone(url: string, target: string, args: readonly strin
     {
       command: "git clone",
       timeoutMs: CLONE_TIMEOUT_MS,
+      retryTimeout: false,
       attributes: { "vcs.repository.url.full": url },
       start: async () => {
         // "--" ends the options: git reads the URL and the folder only as arguments

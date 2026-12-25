@@ -12,7 +12,7 @@ export { CLONE_ARGS, clonePublic, cloneStop, cloneUrl, isSafeName, listArgs, ori
 export type { CloneResult, FailedClone, OwnedRepo } from "./clone.ts";
 export { ATLAS_SCOPE, GH_BACKOFF, GH_DOWNLOAD_TIMEOUT_MS, GH_DURATION_METRIC, GH_TIMEOUT_MS, GH_TRIES, GH_TRIES_METRIC, GhError, gh, ghCommand, ghFault } from "./gh.ts";
 export type { GhCall, GhFault, GhOptions } from "./gh.ts";
-export { CLONE_TIMEOUT_MS, GIT_DURATION_METRIC, GIT_TRIES_METRIC, GitError, gitClone, gitFault } from "./git-clone.ts";
+export { CLONE_STALL_S, CLONE_TIMEOUT_MS, GIT_DURATION_METRIC, GIT_TRIES_METRIC, GitError, gitClone, gitFault } from "./git-clone.ts";
 export type { GitCloneOptions } from "./git-clone.ts";
 export { CALL_BACKOFF, CALL_TRIES, CallError, callWithTries } from "./tries.ts";
 export type { CallFault, TriedCall, TriedProgram, TryOptions } from "./tries.ts";
