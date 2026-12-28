@@ -25,7 +25,7 @@
  * - `codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]`
  * - `codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
  * - `codeatlas ratchet-history --root <folder>[,<folder> ...] [--head <ref>] [--changes 40] [--out history.json] [--markdown history.md]`
- * - `codeatlas ratchet-use [--out use.json] [--markdown use.md] [--patches <folder> --commit <40 hex digits>]`
+ * - `codeatlas ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>]`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
  * - `codeatlas tool <name> [<json input>] --db <catalog.sqlite>`
@@ -198,7 +198,7 @@ const USAGE = `Usage:
   codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
   codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
   codeatlas ratchet-history --root <folder>[,<folder>...] [--head <ref>] [--changes 40] [--out history.json] [--markdown history.md]
-  codeatlas ratchet-use [--out use.json] [--markdown use.md] [--patches <folder> --commit <40 hex digits>]
+  codeatlas ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
 

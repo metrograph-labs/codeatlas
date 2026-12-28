@@ -21,6 +21,8 @@ const ChangeEvent = z.object({
   pull_request: z.object({ base: Sha, head: Sha }).optional(),
   merge_group: z.object({ base_sha: z.string() }).optional(),
   before: z.string().optional(),
+  ref: z.string().optional(),
+  forced: z.boolean().optional(),
   repository: z.object({ default_branch: z.string() }).optional(),
 });
 
@@ -61,6 +63,18 @@ export function commitBefore(env: Readonly<Record<string, string | undefined>> =
   return event.pull_request === undefined ? (event.merge_group?.base_sha ?? event.before) : undefined;
 }
 
+/**
+ * This function gives the base of a push whose earlier commit is not in the checkout. A force push leaves no ref on that
+ * commit, so the full history does not have it. The base is then the default branch. It throws for the default branch
+ * itself, because no other commit shows the state before the push.
+ */
+async function baseOfLostCommit(git: GitCall, event: z.infer<typeof ChangeEvent>): Promise<string> {
+  const main = event.repository?.default_branch;
+  if (event.forced !== true || main === undefined) throw new Error("The checkout does not have the commit before the push. Give it the full history (fetch-depth 0).");
+  if (event.ref === `refs/heads/${main}`) throw new Error(`A force push of ${main} took away the commit before it. Give a base with --base, or with the input base of the action.`);
+  return await baseOfBranch(git, main);
+}
+
 /** This function gives the base of a run of GitHub Actions from the file of its event. */
 async function baseOfEvent(git: GitCall, path: string): Promise<string> {
   const event = eventOf(path);
@@ -71,14 +85,13 @@ async function baseOfEvent(git: GitCall, path: string): Promise<string> {
   // A merge group and a push can have more than one commit. The first parent leaves out the earlier ones
   if (group !== undefined) return group.base_sha;
   if (before === undefined || NO_COMMIT.test(before)) return await baseOfBranch(git, event.repository?.default_branch);
-  if ((await commitOrNone(git, before)) === undefined) throw new Error("The checkout does not have the commit before the push. Give it the full history (fetch-depth 0).");
-  return before;
+  return (await commitOrNone(git, before)) === undefined ? await baseOfLostCommit(git, event) : before;
 }
 
 /**
  * This function gives the base of the change in a checkout. For a pull request, it is the first parent of the merge
- * commit. For a push or a merge group, it is the commit before all its commits. For a new branch or a run that a person
- * starts, it is the default branch. The variable of the shared CI comes before each of them. On a computer, it is the
+ * commit. For a push or a merge group, it is the commit before all its commits. For a new branch, a force push or a run
+ * that a person starts, it is the default branch. The variable of the shared CI comes before each of them. On a computer, it is the
  * main branch of `origin`. It throws when no base is there, because a ratchet with no base has no read.
  */
 export async function defaultBase(git: GitCall, env: Readonly<Record<string, string | undefined>> = process.env): Promise<string> {

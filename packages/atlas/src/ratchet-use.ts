@@ -84,6 +84,8 @@ export interface RatchetUseReport {
   readonly requiring: number;
   /** The repositories with a gated package. */
   readonly users: readonly RatchetUser[];
+  /** The repositories with a package and no check of the ruleset. No check there can need the ratchet, so they are not in `gated`. */
+  readonly ungated: readonly string[];
   /** The repositories and the owners with no read, each with its cause. */
   readonly unread: readonly { readonly name: string; readonly cause: string }[];
 }
@@ -334,15 +336,20 @@ export async function gatesOfOwners(logins: readonly string[] = LOGINS, call: Gr
 export function ratchetUseOf(read: GatesRead): RatchetUseReport {
   const unread = [...read.unread];
   const users: RatchetUser[] = [];
+  const ungated: string[] = [];
   for (const facts of read.repos) {
-    if (facts.packages.length === 0 || facts.required.length === 0) continue;
+    if (facts.packages.length === 0) continue;
+    if (facts.required.length === 0) {
+      ungated.push(`${facts.owner}/${facts.repo}`);
+      continue;
+    }
     try {
       users.push(ratchetUserOf(facts));
     } catch (error) {
       unread.push({ name: `${facts.owner}/${facts.repo}`, cause: messageOf(error) });
     }
   }
-  return { repositories: read.repos.length, gated: users.length, requiring: users.filter((user) => user.state === "required").length, users, unread };
+  return { repositories: read.repos.length, gated: users.length, requiring: users.filter((user) => user.state === "required").length, users, ungated, unread };
 }
 
 /** The report, with the facts that it comes from. */
@@ -369,7 +376,7 @@ export async function ratchetUse(logins: readonly string[] = LOGINS, call: Graph
       const report = ratchetUseOf(read);
       outcome = report.unread.length === 0 ? "ok" : "no-read";
       if (report.unread.length === 0) recordStates(report);
-      span.setAttributes({ "codeatlas.ratchet.use.repositories": report.repositories, "codeatlas.ratchet.use.gated": report.gated, "codeatlas.ratchet.use.requiring": report.requiring, "codeatlas.ratchet.use.unread": report.unread.length });
+      span.setAttributes({ "codeatlas.ratchet.use.repositories": report.repositories, "codeatlas.ratchet.use.gated": report.gated, "codeatlas.ratchet.use.requiring": report.requiring, "codeatlas.ratchet.use.ungated": report.ungated.length, "codeatlas.ratchet.use.unread": report.unread.length });
       if (report.unread.length > 0) diagnostic.warn(`${report.unread.length} repositories or owners have no read, so their required checks are not known.`, { "codeatlas.ratchet.use.unread": report.unread.length });
       return { report, repos: read.repos };
     });
@@ -389,6 +396,7 @@ export function ratchetUseMarkdown(report: RatchetUseReport): string {
     "| --- | ---: | --- | --- | --- |",
     ...report.users.map((user) => `| \`${user.owner}/${user.repo}\` | ${user.packages} | ${cell(user.required.join(", "))} | ${user.state} | ${user.jobs.map((job) => `\`${job.path}\` ${job.job}`).join(", ")} |`),
   ];
+  if (report.ungated.length > 0) lines.push("", ...report.ungated.map((name) => `- Not gated: \`${name}\`. It has a package, but its ruleset has no check.`));
   if (report.unread.length > 0) lines.push("", ...report.unread.map((row) => `- Not read: \`${row.name}\`. ${cell(row.cause)}`));
   return `${lines.join("\n")}\n`;
 }

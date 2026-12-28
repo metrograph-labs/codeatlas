@@ -142,12 +142,13 @@ const github: GraphqlCall = async (_query, { login, after }) => {
 describe("ratchetUse", () => {
   it("counts the repositories with a gated package and the ones that require the ratchet, and names each one with no read", async () => {
     const { report } = await ratchetUse(["acme", "broken"], github);
-    expect(report).toMatchObject({ repositories: 5, gated: 2, requiring: 1 });
+    expect(report).toMatchObject({ repositories: 5, gated: 2, requiring: 1, ungated: ["acme/open"] });
     expect(report.users.map((user) => [user.repo, user.packages, user.state])).toEqual([["app", 2, "required"], ["tool", 2, "none"]]);
     expect(report.unread).toEqual([{ name: "acme/cut", cause: "GitHub gave no full text of ci.yml" }, { name: "broken", cause: "HTTP 502" }, { name: "acme/bad", cause: "The workflow does not parse: .github/workflows/ci.yml" }]);
     const markdown = ratchetUseMarkdown(report);
     expect(markdown).toContain("2 of 5 public repositories hold a gated package. 1 of them run the ratchet in a required check.");
     expect(markdown).toContain("| `acme/app` | 2 | CI OK | required | `.github/workflows/ci.yml` ratchet |");
+    expect(markdown).toContain("- Not gated: `acme/open`.");
   });
 
   it("refuses a part of a read: an error next to data, a missing cursor, and rulesets that GitHub left out", async () => {
@@ -236,6 +237,9 @@ describe("the patches", () => {
     expect(() => readFileSync(join(folder, LOGINS[0] ?? "", "app.patch"))).toThrow();
     const whole = async (text: string, ...more: string[]): Promise<number> => await ratchetUseCommand(["--out", join(folder, "whole.json"), ...more], async () => reply([node("app", text)]));
     expect([await whole(NONE), await whole(NONE, "--require"), await whole(ci(), "--require")]).toEqual([0, 1, 0]);
+    // A repository that loses its ruleset leaves both counts, so the gate reads its name
+    const lost = async (_query: string): Promise<string> => reply([node("app", ci()), node("open", ci(), { rulesets: { totalCount: 0, nodes: [] } })]);
+    expect(await ratchetUseCommand(["--out", join(folder, "lost.json"), "--require"], lost)).toBe(1);
     expect(lines.join("")).toContain("2 of 4 repositories with a gated package run the ratchet in a required check");
   });
 });

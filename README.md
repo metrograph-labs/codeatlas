@@ -45,7 +45,7 @@ node packages/atlas/src/cli.ts outside-use --repos-dir <folder> --out outside-us
 node packages/atlas/src/cli.ts issues (--db catalog.sqlite | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
 node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts ratchet-history --root <folder>[,<folder> ...] [--changes 40] [--out history.json] [--markdown history.md]
-node packages/atlas/src/cli.ts ratchet-use [--out use.json] [--markdown use.md] [--patches <folder> --commit <40 hex digits>]
+node packages/atlas/src/cli.ts ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
@@ -162,10 +162,10 @@ With no option `--base`, the ratchet finds the commit before the change:
 | --- | --- |
 | A pull request | The first parent of its merge commit |
 | A push or a merge queue | The commit before all commits of the push or of the group |
-| A new branch, or a run that a person starts | The default branch |
+| A new branch, a force push of a branch, or a run that a person starts | The default branch |
 | A computer | The main branch of `origin` |
 
-The checkout of a push or of a new branch needs the full history (`fetch-depth: 0`). When the commit is not in the checkout, the check fails.
+The checkout of a push or of a new branch needs the full history (`fetch-depth: 0`). When the commit is not in the checkout, the check fails. A force push of the default branch also fails, because its earlier commit is lost. Give a base for it.
 
 The script `lint` of this repository starts the ratchet. The shared CI has a step for that script, so a broken rule fails the check `CI OK`. The ruleset of `main` needs that check. The workflow `ratchet.yml` adds the summary table, and it can add the rule of the hotspots.
 
@@ -197,7 +197,7 @@ A ratchet that no check of the ruleset needs stops no change. The command `ratch
 | `shown` | The ratchet runs, but it cannot fail its job |
 | `none` | No job runs the ratchet |
 
-On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`. With `--require`, the exit code is 1 when a repository does not run the ratchet in such a check.
+On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`. With `--require`, the exit code is 1 when a repository with a package does not run the ratchet in such a check. The field `ungated` names each repository with a package and no check of a ruleset, so a lost ruleset also gives 1.
 
 ## Tools for agents
 

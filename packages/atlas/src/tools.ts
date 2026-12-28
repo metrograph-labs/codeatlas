@@ -570,6 +570,7 @@ const RatchetUseOutput: z.ZodType<RatchetUseReport> = z.object({
       jobs: z.array(z.object({ path: z.string(), job: z.string(), state: z.enum(["required", "enforced", "shown"]), check: z.string().nullable() })),
     }),
   ),
+  ungated: z.array(z.string()).describe("The repositories with a package whose default branch has no required check. They are not in gated"),
   unread: z.array(z.object({ name: z.string(), cause: z.string() })),
 });
 

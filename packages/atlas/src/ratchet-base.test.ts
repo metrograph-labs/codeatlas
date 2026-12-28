@@ -57,6 +57,17 @@ describe("defaultBase", () => {
     expect(await defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, { merge_group: { base_sha: base } }) })).toBe(base);
   });
 
+  it("gives the default branch after a force push of another branch, and throws after one of the default branch", async () => {
+    const { root, main } = pullCheckout();
+    git(root, "update-ref", "refs/remotes/origin/trunk", main);
+    // A force push leaves no ref on the commit before it, so also a full history does not have the commit
+    const forced = { before: "a".repeat(40), forced: true, repository: { default_branch: "trunk" } };
+    const baseAfter = async (event: object): Promise<string> => await defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, { ...forced, ...event }) });
+    expect(await baseAfter({ ref: "refs/heads/work" })).toBe(main);
+    await expect(baseAfter({ ref: "refs/heads/trunk" })).rejects.toThrow("Give a base with --base");
+    await expect(baseAfter({ ref: "refs/heads/work", forced: false })).rejects.toThrow("fetch-depth 0");
+  });
+
   it("gives the default branch for a new branch and for a run that a person starts, but not on the default branch", async () => {
     const { root, main } = pullCheckout();
     const repository = { default_branch: "trunk" };

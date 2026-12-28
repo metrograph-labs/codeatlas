@@ -35,7 +35,7 @@ export function writePatches({ report, repos }: RatchetUseRead, folder: string, 
   return { files, failed };
 }
 
-/** This function writes which repositories run the ratchet in a check of the ruleset. The exit code is 1 when a repository has no read or no patch, and with `--require` also when one does not run it there. */
+/** This function writes which repositories run the ratchet in a check of the ruleset. The exit code is 1 when a repository has no read or no patch. With `--require`, it is also 1 when a repository with a package does not run it there. */
 export async function ratchetUseCommand(argv: readonly string[], call: GraphqlCall = ghGraphql): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const [out, markdown, patches, commit] = [option("--out"), option("--markdown"), option("--patches"), option("--commit")];
@@ -48,13 +48,13 @@ export async function ratchetUseCommand(argv: readonly string[], call: GraphqlCa
   if (markdown !== undefined) writeFileSync(markdown, ratchetUseMarkdown(report));
   if (out === undefined) printer.json(report);
   else writeFileSync(out, `${JSON.stringify(report, null, 1)}\n`);
-  let bad = report.unread.length + (argv.includes("--require") ? report.gated - report.requiring : 0);
+  let bad = report.unread.length + (argv.includes("--require") ? report.gated - report.requiring + report.ungated.length : 0);
   if (patches !== undefined && commit !== undefined) {
     const { files, failed } = writePatches(read, patches, commit);
     bad += failed.length;
     notes.line(`ratchet-use: ${files.length} patches in ${patches}`);
     for (const { name, cause } of failed) notes.line(`ratchet-use: no patch for ${name}: ${cause}`);
   }
-  notes.line(`ratchet-use: ${report.requiring} of ${report.gated} repositories with a gated package run the ratchet in a required check, ${report.unread.length} with no read`);
+  notes.line(`ratchet-use: ${report.requiring} of ${report.gated} repositories with a gated package run the ratchet in a required check, ${report.ungated.length} have a package and no check of a ruleset, ${report.unread.length} with no read`);
   return bad === 0 ? 0 : 1;
 }
