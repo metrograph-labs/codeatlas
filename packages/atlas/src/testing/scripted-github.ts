@@ -44,11 +44,14 @@ function pathOf(target: string, body: string): string {
   return `/graphql/${name}${variables.number === undefined ? "" : `/${variables.number}`}`;
 }
 
-/** This function starts the door in front of the scripted server `url`. */
-async function startDoor(url: string): Promise<Server> {
+/** This function starts the door in front of the scripted server `url`. The address of a request comes from `paths`, so a request cannot choose it. */
+async function startDoor(url: string, paths: readonly string[]): Promise<Server> {
   const forward = async (request: IncomingMessage): Promise<Response> => {
     const body = await text(request);
-    return await fetch(`${url}${pathOf(request.url ?? "/", body)}`, { method: request.method ?? "GET", body });
+    const asked = pathOf(request.url ?? "/", body);
+    const path = paths.find((one) => one === asked);
+    if (path === undefined) return new Response(JSON.stringify({ message: `No route for ${asked}` }), { status: 404 });
+    return await fetch(`${url}${path}`, { method: request.method ?? "GET", body });
   };
   const door = createServer((request, response) => {
     void forward(request).then(
@@ -102,8 +105,9 @@ export class ScriptedGitHub {
   async run(script: string, env: Readonly<Record<string, string>>): Promise<{ step: StepResult; changes: string[] }> {
     const config = join(this.#bin, "gh-config");
     mkdirSync(config, { recursive: true });
-    const server = await this.#start({ routes: routesOf(this.issues) });
-    const door = await startDoor(server.url);
+    const routes = routesOf(this.issues);
+    const server = await this.#start({ routes });
+    const door = await startDoor(server.url, routes.map((route) => route.path));
     try {
       const url = `http://127.0.0.1:${(door.address() as AddressInfo).port}`;
       const login = { GH_HOST: "github.localhost", GH_TOKEN: "x", GH_ENTERPRISE_TOKEN: "x", GH_CONFIG_DIR: config, GH_NO_UPDATE_NOTIFIER: "1", GH_TELEMETRY: "false" };
