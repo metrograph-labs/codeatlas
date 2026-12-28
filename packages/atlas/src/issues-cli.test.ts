@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { afterAll, describe, expect, it } from "vitest";
 import { scanFindings } from "./issue-plan.ts";
-import { issuesMarkdown, type IssuesResult } from "./issues-cli.ts";
+import type { IssuesResult } from "./issue-sync.ts";
+import { issuesMarkdown } from "./issues-cli.ts";
 import type { Finding } from "./finding.ts";
 import { issueBody } from "./issues.ts";
 import { scriptOf, startStep, withPrograms } from "./testing/action-step.ts";
 import { GitRepos } from "./testing/git-repo.ts";
+import { issueReply, type IssueRow } from "./testing/issue-reply.ts";
 
 const repos = new GitRepos();
 afterAll(() => repos.removeAll());
@@ -19,11 +21,11 @@ const cli = join(import.meta.dirname, "cli.ts");
 const flat = (name: string, count: number): string => `export function ${name}(v: number) {\n${"  if (v > 1) v--;\n".repeat(count)}  return v;\n}\n`;
 
 /** This function makes a false GitHub CLI. It writes each call to a file, and gives `issues` as the list of the issues. */
-function falseGh(issues: readonly unknown[] = []): { bin: string; calls: () => string[] } {
+function falseGh(issues: readonly IssueRow[] = []): { bin: string; calls: () => string[] } {
   const bin = repos.empty();
   const log = join(bin, "calls.txt");
-  writeFileSync(join(bin, "issues.json"), JSON.stringify(issues));
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$1 $2" >> "${log}"\ncase "$1 $2" in\n"issue list") cat "${bin}/issues.json" ;;\n"issue create") echo https://github.com/o/r/issues/7 ;;\nesac\n`);
+  writeFileSync(join(bin, "issues.json"), issueReply(issues));
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$1 $2" >> "${log}"\ncase "$1 $2" in\n"api graphql") cat "${bin}/issues.json" ;;\n"issue create") echo https://github.com/o/r/issues/7 ;;\nesac\n`);
   chmodSync(join(bin, "gh"), 0o755);
   return { bin, calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []) };
 }
@@ -48,12 +50,19 @@ describe("scanFindings", () => {
 });
 
 describe("the command issues with a checkout", () => {
+  it("does not write the findings of a checkout into the issues of another repository", () => {
+    const { bin, calls } = falseGh();
+    const result = run(bin, "--root", repos.origin(repos.with({ "src/a.ts": flat("f", 20) }), "o/other"), "--apply");
+    expect([result.status, calls()]).toEqual([1, []]);
+    expect(result.stdout).toContain("is not a clone of o/r");
+  });
+
   it("only reads GitHub with no --apply, and makes the first issue with it", () => {
-    const root = repos.with({ "src/a.ts": flat("f", 20) });
+    const root = repos.origin(repos.with({ "src/a.ts": flat("f", 20) }), "o/r");
     const dry = falseGh();
     const plan = run(dry.bin, "--root", root);
     expect([plan.status, JSON.parse(plan.stdout)]).toMatchObject([0, { applied: false, findings: 1, created: [], steps: [{ kind: "create" }] }]);
-    expect(dry.calls()).toEqual(["issue list"]);
+    expect(dry.calls()).toEqual(["api graphql"]);
     const wet = falseGh();
     const markdown = join(wet.bin, "issues.md");
     expect(JSON.parse(run(wet.bin, "--root", root, "--apply", "--markdown", markdown).stdout)).toMatchObject({ applied: true, created: ["https://github.com/o/r/issues/7"] });
@@ -64,8 +73,8 @@ describe("the command issues with a checkout", () => {
   it("does not close the issue of a file that does not parse", () => {
     const old: Finding = { key: "complex-function:src/a.ts#f", kind: "complex-function", title: "t", path: "src/a.ts", line: 1, endLine: 2, value: 20, limit: 15 };
     const github = falseGh([{ number: 4, state: "OPEN", title: "t", body: issueBody(old, { owner: "o", repo: "r", commit: "c" }), labels: [{ name: "atlas" }] }]);
-    const result = JSON.parse(run(github.bin, "--root", repos.with({ "src/a.ts": "export function f( {" }), "--apply").stdout) as IssuesResult;
-    expect([result.steps, result.noRead, github.calls()]).toEqual([[], [4], ["issue list"]]);
+    const result = JSON.parse(run(github.bin, "--root", repos.origin(repos.with({ "src/a.ts": "export function f( {" }), "o/r"), "--apply").stdout) as IssuesResult;
+    expect([result.steps, result.noRead, github.calls()]).toEqual([[], [4], ["api graphql"]]);
     expect(issuesMarkdown(result)).toContain("stay open: #4");
   }, 60_000);
 
@@ -80,9 +89,9 @@ describe("the command issues with a checkout", () => {
 describe("the actions of the atlas", () => {
   it("findings: writes the issues of its own repository and gives their addresses", () => {
     const github = falseGh();
-    const env = { GITHUB_WORKSPACE: repos.with({ "src/a.ts": flat("f", 20) }), GITHUB_REPOSITORY: "o/r", LIMIT: "1" };
+    const env = { GITHUB_WORKSPACE: repos.origin(repos.with({ "src/a.ts": flat("f", 20) }), "o/r"), GITHUB_REPOSITORY: "o/r", LIMIT: "1" };
     expect(startStep(scriptOf("findings", "Issues of the findings"), github.bin, { ...env, APPLY: "false" })).toMatchObject({ status: 0, output: "created=\n" });
-    expect(github.calls()).toEqual(["issue list"]);
+    expect(github.calls()).toEqual(["api graphql"]);
     const applied = startStep(scriptOf("findings", "Issues of the findings"), github.bin, { ...env, APPLY: "true" });
     expect(applied.output).toContain("created=https://github.com/o/r/issues/7");
     expect(applied.summary).toContain("## The findings as issues");

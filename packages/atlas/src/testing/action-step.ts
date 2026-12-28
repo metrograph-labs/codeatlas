@@ -2,9 +2,10 @@
  * A helper of the tests: it starts one step of an action of this repository, as GitHub starts it. Thus a test reads the
  * script of `action.yml` and not a copy of it.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { text } from "node:stream/consumers";
 
 /** The root of this repository. */
 const ROOT = join(import.meta.dirname, "../../../..");
@@ -29,16 +30,39 @@ export function scriptOf(action: string, step: string): string {
   return lines.slice(0, end < 0 ? undefined : end).map((line) => line.slice(8)).join("\n");
 }
 
-/**
- * This function starts a script as GitHub starts it for `shell: bash`: the shell stops at the first error. The files of
- * the step are in `bin`/temp, and each start has new ones.
- */
-export function startStep(script: string, bin: string, env: Readonly<Record<string, string>>): StepResult {
+/** The start of one step: the arguments of its shell, its environment, and the read of the two files after it. */
+interface StepStart {
+  readonly args: string[];
+  readonly env: Record<string, string | undefined>;
+  readonly files: () => Pick<StepResult, "output" | "summary">;
+}
+
+/** This function gives the start of a step for `shell: bash`: the shell stops at the first error. The files of the step are in `bin`/temp, and each start has new ones. */
+function stepStart(script: string, bin: string, env: Readonly<Record<string, string>>): StepStart {
   const temp = join(bin, "temp");
   rmSync(temp, { recursive: true, force: true });
   mkdirSync(temp, { recursive: true });
   const files = { GITHUB_OUTPUT: join(temp, "output"), GITHUB_STEP_SUMMARY: join(temp, "summary") };
-  const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], { encoding: "utf8", env: withPrograms(bin, { ATLAS: ROOT, RUNNER_TEMP: temp, ...files, ...env }) });
   const read = (path: string): string => (existsSync(path) ? readFileSync(path, "utf8") : "");
-  return { status: result.status, stdout: result.stdout, output: read(files.GITHUB_OUTPUT), summary: read(files.GITHUB_STEP_SUMMARY) };
+  return {
+    args: ["--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+    env: withPrograms(bin, { ATLAS: ROOT, RUNNER_TEMP: temp, ...files, ...env }),
+    files: () => ({ output: read(files.GITHUB_OUTPUT), summary: read(files.GITHUB_STEP_SUMMARY) }),
+  };
+}
+
+/** This function starts a script as GitHub starts it, and waits for its end. */
+export function startStep(script: string, bin: string, env: Readonly<Record<string, string>>): StepResult {
+  const start = stepStart(script, bin, env);
+  const result = spawnSync("bash", start.args, { encoding: "utf8", env: start.env });
+  return { status: result.status, stdout: result.stdout, ...start.files() };
+}
+
+/** This function does the same and does not block the test, so a server of the test can answer the step. The field `stdout` has the error output too. */
+export async function runStep(script: string, bin: string, env: Readonly<Record<string, string>>): Promise<StepResult> {
+  const start = stepStart(script, bin, env);
+  const child = spawn("bash", start.args, { env: start.env, stdio: ["ignore", "pipe", "pipe"] });
+  const ended = new Promise<number | null>((resolve, reject) => child.once("error", reject).once("close", resolve));
+  const [status, stdout, stderr] = await Promise.all([ended, text(child.stdout), text(child.stderr)]);
+  return { status, stdout: stdout + stderr, ...start.files() };
 }

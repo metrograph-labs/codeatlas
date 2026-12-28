@@ -3,7 +3,7 @@
  * each repository of an owner. A repository with more than one page gets one more call for each page.
  * The reader does not use the search API: a search with a token of CI can leave out repositories with no error.
  */
-import { gh } from "./gh.ts";
+import { gh, type GhCall } from "./gh.ts";
 
 /** The items of one page of the GraphQL API. */
 export const PULL_PAGE = 100;
@@ -19,9 +19,12 @@ export interface OpenPull {
 /** This function type sends one GraphQL query with text variables, and gives the JSON of the reply as text. */
 export type GraphqlCall = (query: string, variables: Readonly<Record<string, string>>) => Promise<string>;
 
+/** This function gives the call of GraphQL queries over a call of the GitHub CLI. */
+export const graphqlOf = (call: GhCall): GraphqlCall => (query, variables) =>
+  call(["api", "graphql", "-f", `query=${query}`, ...Object.entries(variables).flatMap(([name, value]) => ["-f", `${name}=${value}`])]);
+
 /** This function sends a GraphQL query through the GitHub CLI, with the retries and the telemetry of `gh`. */
-export const ghGraphql: GraphqlCall = (query, variables) =>
-  gh(["api", "graphql", "-f", `query=${query}`, ...Object.entries(variables).flatMap(([name, value]) => ["-f", `${name}=${value}`])]);
+export const ghGraphql: GraphqlCall = graphqlOf(gh);
 
 const PULLS = `totalCount pageInfo { hasNextPage endCursor } nodes { number createdAt isDraft }`;
 

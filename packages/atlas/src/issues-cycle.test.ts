@@ -16,7 +16,7 @@ describe("the action findings over many runs", () => {
   let root: string;
   beforeEach(() => {
     github = new FalseGitHub(repos.empty());
-    root = repos.with({ "src/a.ts": flat("f", 30), "src/b.ts": flat("g", 20) });
+    root = repos.origin(repos.with({ "src/a.ts": flat("f", 30), "src/b.ts": flat("g", 20) }), "o/r");
   });
 
   /** This function runs the step of the action on the checkout, and gives the state of each issue after it. */

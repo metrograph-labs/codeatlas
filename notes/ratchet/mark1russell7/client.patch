@@ -1,0 +1,37 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1087,14 +1087,32 @@
+       plan-only: ${{ github.event_name != 'pull_request' || needs.plan.outputs.mutation != 'true' }}
+       build: pnpm --filter "{$DIR}..." build
+ 
++  # The ratchet of the functions: a new function over a limit fails, and so does a rise of the total excess
++  ratchet:
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    permissions:
++      contents: read
++    steps:
++      # The merge base needs the history
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++          fetch-depth: 0
++      - uses: mark1russell7/template/.github/actions/setup-pnpm@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
++      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
++        with:
++          node-version: "26"
++      - uses: metrograph-labs/codeatlas/.github/actions/ratchet@f278d1eb2a39ed3fed2afcbe145dad84d7d0eb9e # main
++
+   # The one check that the ruleset of main names (template CI.md, "The check of the ruleset").
+   # It needs each job of the merge gate, starts also after a failure, and fails when one of them
+   # did not pass. Only a job that ALLOW_SKIP names can be skipped (plan skips on a push).
+   # Add each new job of the gate to `needs`, and to ALLOW_SKIP when its own `if` can skip it.
+   ci-ok:
+     name: CI OK
+     if: ${{ !cancelled() }}
+-    needs: [ci, checks, coverage, coverage-floors, mongo, graph, sql, duckdb, redis, etcd, plan, mongo-speed, mongo-speed-look, mongo-speed-more, mongo-speed-verdict, mongo-speed-ok, mongo-partition, mongo-partition-look, mongo-partition-more, mongo-partition-verdict, mongo-partition-ok, site, windows, mutation]
++    needs: [ci, checks, coverage, coverage-floors, mongo, graph, sql, duckdb, redis, etcd, plan, mongo-speed, mongo-speed-look, mongo-speed-more, mongo-speed-verdict, mongo-speed-ok, mongo-partition, mongo-partition-look, mongo-partition-more, mongo-partition-verdict, mongo-partition-ok, site, windows, mutation, ratchet]
+     runs-on: ubuntu-latest
+     timeout-minutes: 10
+     permissions: {}

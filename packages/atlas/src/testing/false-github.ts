@@ -5,7 +5,7 @@
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** One issue of the false GitHub, in the form of `gh issue list --json`. */
+/** One issue of the false GitHub. */
 export interface FalseIssue {
   readonly number: number;
   state: "OPEN" | "CLOSED";
@@ -25,7 +25,10 @@ const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : u
 const issue = issues.find((one) => String(one.number) === rest[0]);
 const verbs = {
   "label create": () => {},
-  "issue list": () => fs.writeSync(1, JSON.stringify(issues) + "\\n"),
+  "api graphql": () => {
+    const nodes = issues.map((one) => ({ ...one, url: "https://github.com/o/r/issues/" + one.number, labels: { nodes: one.labels } }));
+    fs.writeSync(1, JSON.stringify({ data: { repository: { hasIssuesEnabled: true, issues: { totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } }) + "\\n");
+  },
   "issue create": () => {
     const number = issues.length + 1;
     issues.push({ number, state: "OPEN", title: option("--title"), body: option("--body"), labels: [{ name: option("--label") }] });

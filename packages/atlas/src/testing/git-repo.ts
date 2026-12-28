@@ -41,6 +41,12 @@ export class GitRepos {
     git(root, "commit", "-q", "-m", "change");
   }
 
+  /** This method gives the checkout `root` the remote `origin` of a repository of GitHub, for example `o/r`, and gives its folder. */
+  origin(root: string, slug: string): string {
+    git(root, "remote", "add", "origin", `https://github.com/${slug}.git`);
+    return root;
+  }
+
   /** This method makes a git repository with no commit, as GitHub gives an empty repository, and gives its folder. */
   empty(): string {
     const root = mkdtempSync(join(tmpdir(), "atlas-repo-"));

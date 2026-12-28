@@ -32,7 +32,7 @@ async function withRepos<T>(files: Record<string, Record<string, string>>, work:
 
 const place: FindingPlace = { owner: "o", repo: "r", commit: "c1" };
 const copy = (...paths: string[]): Finding => ({ key: `${COPIED_KIND}:src/a.ts#f`, kind: COPIED_KIND, title: "t", path: "src/a.ts", line: 1, endLine: 9, value: paths.length, limit: 1, places: paths.map((path) => ({ path, line: 1, endLine: 9 })) });
-const issueOf = (finding: Finding): AtlasIssue => ({ number: 5, open: true, title: finding.title, body: issueBody(finding, place), labels: [ISSUE_LABEL] });
+const issueOf = (finding: Finding): AtlasIssue => ({ number: 5, url: "https://github.com/o/r/issues/5", open: true, title: finding.title, body: issueBody(finding, place), labels: [ISSUE_LABEL] });
 
 describe("copiedFindings", () => {
   it("gives a function that one repository has more than one time, and no copy of a test or of another repository", async () => {

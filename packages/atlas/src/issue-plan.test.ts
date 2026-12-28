@@ -10,6 +10,7 @@ import { ISSUE_LABEL, issueBody } from "./issues.ts";
 import { queryOf } from "./query.ts";
 import { Catalog } from "./store.ts";
 import { GitRepos } from "./testing/git-repo.ts";
+import { issueReply } from "./testing/issue-reply.ts";
 import { atlasTools, ISSUE_PLAN_EFFECTS } from "./tools.ts";
 
 const repos = new GitRepos();
@@ -29,9 +30,9 @@ function falseGithub(fail = false) {
   const rows = [{ number: 4, state: "OPEN", title: "t", body: issueBody(old, { owner: "o", repo: "r", commit: "c0" }), labels: [{ name: ISSUE_LABEL }, { name: "atlas:fix" }] }];
   const calls: string[] = [];
   const github = async (args: readonly string[]): Promise<string> => {
-    calls.push(args.slice(0, 4).join(" "));
+    calls.push([...args.slice(0, 2), ...args.filter((arg) => /^(?:owner|name)=/.test(arg))].join(" "));
     if (fail) throw new TypeError("no network");
-    return JSON.stringify(rows);
+    return issueReply(rows);
   };
   return { calls, call: callerOf(atlasTools(queryOf(catalog.db), { github }).module) };
 }
@@ -43,7 +44,7 @@ describe("atlas.issuePlan", () => {
     expect(await call(["atlas", "issuePlan"], { repo: "o/r" })).toMatchObject({ ...want, commit: "c1" });
     expect(await call(["atlas", "issuePlan"], { repo: "o/r", path: root })).toMatchObject(want);
     expect(await call(["atlas", "issuePlan"], { repo: "o/r", limit: 0 })).toMatchObject({ steps: [], waiting: 1 });
-    expect(calls).toEqual(Array.from({ length: 3 }, () => "issue list --repo o/r"));
+    expect(calls).toEqual(Array.from({ length: 3 }, () => "api graphql owner=o name=r"));
     expect(ISSUE_PLAN_EFFECTS.writes).toEqual([]);
   });
 

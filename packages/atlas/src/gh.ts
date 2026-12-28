@@ -87,6 +87,6 @@ export async function gh(args: readonly string[], options: GhOptions = {}): Prom
   const run = options.run ?? start;
   return await callWithTries(
     { executable: "gh", title: "the GitHub CLI", prefix: "codeatlas.gh", fault: ghFault, error: GhError },
-    { command: ghCommand(args), timeoutMs, start: () => run(args, timeoutMs), clock: options.clock, random: options.random, log: options.log },
+    { command: ghCommand(args), timeoutMs, tries: options.tries, start: () => run(args, timeoutMs), clock: options.clock, random: options.random, log: options.log },
   );
 }
