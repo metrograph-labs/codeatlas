@@ -11,7 +11,7 @@ import type { GraphqlCall } from "./pulls.ts";
 import { queryOf } from "./query.ts";
 import { ratchetPatch } from "./ratchet-patch.ts";
 import { ratchetUseCommand } from "./ratchet-use-cli.ts";
-import { gatesOfOwners, RATCHET_USE_METRIC, ratchetUse, ratchetUseMarkdown, ratchetUserOf, requiredChecks, type RepoGates } from "./ratchet-use.ts";
+import { gatesOfOwners, RATCHET_USE_DURATION_METRIC, RATCHET_USE_METRIC, ratchetUse, ratchetUseMarkdown, ratchetUserOf, requiredChecks, type RepoGates } from "./ratchet-use.ts";
 import { Catalog } from "./store.ts";
 import { GitRepos } from "./testing/git-repo.ts";
 import { atlasTools } from "./tools.ts";
@@ -158,14 +158,20 @@ describe("ratchetUse", () => {
     expect(await cause(reply([node("app", ci(), { rulesets: { totalCount: 60, nodes: [] } })]))).toBe("GitHub gave 0 of 60 rulesets.");
   });
 
-  it("has one span with the counts, a gauge for each state, and a log record for a missing read", async () => {
+  it("has one span with the counts, a gauge for each state only with a whole read, and a log record for a missing read", async () => {
     const capture = captureTelemetry();
     capture.register();
     try {
       await ratchetUse(["acme"], github);
+      const names = async (): Promise<string[]> => (await capture.metricPoints()).map((point) => point.name);
+      // A read with a missing part has no gauge: its 0 is not a count
+      expect([(await names()).includes(RATCHET_USE_METRIC), (await names()).includes(RATCHET_USE_DURATION_METRIC)]).toEqual([false, true]);
+      await ratchetUse(["acme"], async () => reply([node("app", ci()), node("tool", NONE)]));
       const span = (await capture.spans()).find((one) => one.name === "codeatlas.ratchet.use");
       expect(span?.attributes).toMatchObject({ "codeatlas.ratchet.use.gated": 2, "codeatlas.ratchet.use.requiring": 1, "codeatlas.ratchet.use.unread": 2 });
-      const points = (await capture.metricPoints()).filter((point) => point.name === RATCHET_USE_METRIC);
+      const all = await capture.metricPoints();
+      expect(new Set(all.filter((point) => point.name === RATCHET_USE_DURATION_METRIC).map((point) => point.attributes["codeatlas.ratchet.use.outcome"]))).toEqual(new Set(["no-read", "ok"]));
+      const points = all.filter((point) => point.name === RATCHET_USE_METRIC);
       expect(points.map((point) => point.attributes["codeatlas.ratchet.state"])).toEqual(["required", "enforced", "shown", "none"]);
       expect((await capture.logRecords()).map((log) => log.severityText)).toEqual(["WARN"]);
     } finally {
@@ -228,6 +234,8 @@ describe("the patches", () => {
     expect(JSON.parse(readFileSync(join(folder, "use.json"), "utf8"))).toMatchObject({ gated: 4, requiring: 2 });
     expect(readFileSync(join(folder, LOGINS[0] ?? "", "tool.patch"), "utf8")).toContain("+    needs: [ci, ratchet]");
     expect(() => readFileSync(join(folder, LOGINS[0] ?? "", "app.patch"))).toThrow();
+    const whole = async (text: string, ...more: string[]): Promise<number> => await ratchetUseCommand(["--out", join(folder, "whole.json"), ...more], async () => reply([node("app", text)]));
+    expect([await whole(NONE), await whole(NONE, "--require"), await whole(ci(), "--require")]).toEqual([0, 1, 0]);
     expect(lines.join("")).toContain("2 of 4 repositories with a gated package run the ratchet in a required check");
   });
 });

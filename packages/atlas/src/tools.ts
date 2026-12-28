@@ -557,7 +557,7 @@ const RatchetHistoryOutput: z.ZodType<RatchetHistory> = z.object({
 });
 
 const RatchetUseOutput: z.ZodType<RatchetUseReport> = z.object({
-  repositories: z.number().describe("The public repositories that are not archived and that got a read"),
+  repositories: z.number().describe("The public repositories that are not a fork, are not archived and got a read"),
   gated: z.number().describe("The repositories with a package whose default branch has a required check"),
   requiring: z.number().describe("The repositories of gated that run the ratchet in a required check"),
   users: z.array(

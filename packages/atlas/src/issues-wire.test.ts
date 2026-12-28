@@ -1,5 +1,6 @@
 // The action findings with its own script and the real GitHub CLI, against a scripted server: the acceptance of CA22 of
-// docs/ROADMAP.md on the wire. No request goes to GitHub.
+// docs/ROADMAP.md on the wire. No request goes to GitHub. The step uses the GitHub CLI of the computer, as the action does
+// on a runner. A CLI that sends another query gets the status 404, so this test tells it before an issue goes wrong.
 import { startScriptedServer } from "@mark1russell7/rigor-testkit/http";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { scriptOf } from "./testing/action-step.ts";
@@ -16,7 +17,7 @@ describe("the action findings on the wire", () => {
   let root: string;
   beforeEach(() => {
     github = new ScriptedGitHub(repos.empty(), startScriptedServer);
-    root = repos.with({ "src/a.ts": flat("f", 30), "src/b.ts": flat("g", 20) });
+    root = repos.origin(repos.with({ "src/a.ts": flat("f", 30), "src/b.ts": flat("g", 20) }), "o/r");
   });
 
   /** This function runs the step one time, and gives its changes and the state of each issue after it. */

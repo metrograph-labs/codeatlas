@@ -67,6 +67,12 @@ describe("the total excess", () => {
     expect([report.verdict, report.rise.cognitive]).toEqual(["fail", 5]);
   });
 
+  it("does not get room from an earlier exception next to one with no reason", async () => {
+    const list = JSON.stringify({ ratchet: { allow: [{ function: "src/a.ts#table", reason: "A table of cases" }, { function: "src/b.ts#x" }] } });
+    const report = await reportOf({ "package.json": list, "src/a.ts": flat("table", 30), "src/b.ts": flat("old", 20) }, { "package.json": "{}", "src/a.ts": null, "src/b.ts": flat("old", 25) });
+    expect([report.verdict, report.rise.cognitive]).toEqual(["fail", 5]);
+  });
+
   it("does not get room from an exception for an earlier function", async () => {
     const report = await reportOf({ "package.json": "{}", "src/a.ts": flat("table", 30), "src/b.ts": flat("old", 20) }, { "package.json": allow("src/a.ts#table"), "src/a.ts": flat("table", 31), "src/b.ts": flat("old", 25) });
     expect([report.verdict, report.rise.cognitive]).toEqual(["fail", 5]);

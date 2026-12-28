@@ -50,8 +50,15 @@ describe("scanFindings", () => {
 });
 
 describe("the command issues with a checkout", () => {
+  it("does not write the findings of a checkout into the issues of another repository", () => {
+    const { bin, calls } = falseGh();
+    const result = run(bin, "--root", repos.origin(repos.with({ "src/a.ts": flat("f", 20) }), "o/other"), "--apply");
+    expect([result.status, calls()]).toEqual([1, []]);
+    expect(result.stdout).toContain("is not a clone of o/r");
+  });
+
   it("only reads GitHub with no --apply, and makes the first issue with it", () => {
-    const root = repos.with({ "src/a.ts": flat("f", 20) });
+    const root = repos.origin(repos.with({ "src/a.ts": flat("f", 20) }), "o/r");
     const dry = falseGh();
     const plan = run(dry.bin, "--root", root);
     expect([plan.status, JSON.parse(plan.stdout)]).toMatchObject([0, { applied: false, findings: 1, created: [], steps: [{ kind: "create" }] }]);
@@ -66,7 +73,7 @@ describe("the command issues with a checkout", () => {
   it("does not close the issue of a file that does not parse", () => {
     const old: Finding = { key: "complex-function:src/a.ts#f", kind: "complex-function", title: "t", path: "src/a.ts", line: 1, endLine: 2, value: 20, limit: 15 };
     const github = falseGh([{ number: 4, state: "OPEN", title: "t", body: issueBody(old, { owner: "o", repo: "r", commit: "c" }), labels: [{ name: "atlas" }] }]);
-    const result = JSON.parse(run(github.bin, "--root", repos.with({ "src/a.ts": "export function f( {" }), "--apply").stdout) as IssuesResult;
+    const result = JSON.parse(run(github.bin, "--root", repos.origin(repos.with({ "src/a.ts": "export function f( {" }), "o/r"), "--apply").stdout) as IssuesResult;
     expect([result.steps, result.noRead, github.calls()]).toEqual([[], [4], ["api graphql"]]);
     expect(issuesMarkdown(result)).toContain("stay open: #4");
   }, 60_000);

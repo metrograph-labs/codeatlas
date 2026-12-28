@@ -5,7 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { isSafeName } from "./clone.ts";
 import { scanFindings } from "./issue-plan.ts";
-import { syncIssues, type IssuesResult } from "./issue-sync.ts";
+import { checkOrigin, syncIssues, type IssuesResult } from "./issue-sync.ts";
 import { findingsOfRepo, NEW_ISSUES_LIMIT, type FindingsRead } from "./issues.ts";
 import { notes, printer } from "./print.ts";
 import { queryOf } from "./query.ts";
@@ -48,9 +48,11 @@ export async function issuesCommand(argv: readonly string[]): Promise<number> {
     return 2;
   }
   const slug = `${owner}/${repo}`;
+  const apply = argv.includes("--apply");
   try {
+    if (apply && root !== undefined) checkOrigin(root, slug);
     const read = root === undefined ? await catalogFindings(db ?? "", owner, repo) : await scanFindings(root, owner, repo);
-    const result = await syncIssues(slug, read, { limit, apply: argv.includes("--apply") });
+    const result = await syncIssues(slug, read, { limit, apply });
     if (markdown !== undefined) writeFileSync(markdown, issuesMarkdown(result));
     printer.json(result);
     return 0;

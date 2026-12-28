@@ -310,10 +310,25 @@ export interface ChangeRead {
   readonly after: readonly RatchetFunction[];
 }
 
-/** This function reads the exceptions of the root `package.json` at a commit. */
-async function allowancesAt(root: string, commit: string): Promise<RatchetAllowance[]> {
+/** This function reads the root `package.json` at a commit. With no such file, it gives an empty object. */
+async function manifestAt(root: string, commit: string): Promise<string> {
   const names = await git(root, ["ls-tree", "--name-only", commit, "package.json"]);
-  return names.trim() === "" ? [] : allowancesOf(await git(root, ["show", `${commit}:package.json`]));
+  return names.trim() === "" ? "{}" : await git(root, ["show", `${commit}:package.json`]);
+}
+
+const EarlierManifest = z.object({ ratchet: z.object({ allow: z.array(z.unknown()) }) });
+const EarlierEntry = z.object({ function: z.string() });
+
+/** This function gives the places of the exceptions before a change. A wrong field there is not a fault of the change, so it leaves out only that entry. */
+function earlierPlaces(manifest: string): Set<string> {
+  let json: unknown;
+  try {
+    json = JSON.parse(manifest);
+  } catch {
+    return new Set();
+  }
+  const entries = EarlierManifest.safeParse(json).data?.ratchet.allow ?? [];
+  return new Set(entries.flatMap((entry) => EarlierEntry.safeParse(entry).data?.function ?? []));
 }
 
 /** This function reads the changed sources outside the tests between the merge base of `base` and `head`. */
@@ -327,9 +342,8 @@ export async function readChange(options: Omit<RatchetOptions, "coverage">): Pro
   const marked = linguistGenerated(root, allFiles, sources.map((file) => file.path));
   const chosen = sources.filter((file) => !marked.has(file.path));
   const texts = await textsOfBlobs(root, chosen.flatMap((file) => [file.before, file.after].filter((id) => id !== null)));
-  const allowed = await allowancesAt(root, head);
-  // A wrong field before the change is not a fault of the change
-  const allowedBefore = await allowancesAt(root, base).catch((): RatchetAllowance[] => []);
+  const allowed = allowancesOf(await manifestAt(root, head));
+  const allowedBefore = earlierPlaces(await manifestAt(root, base));
 
   const unread: RatchetUnread[] = [];
   const read = (path: string, side: RatchetUnread["side"], id: string | null): RatchetFunction[] | null => {
@@ -353,8 +367,7 @@ export async function readChange(options: Omit<RatchetOptions, "coverage">): Pro
     before.push(...(old ?? []));
     after.push(...now);
   }
-  const places = (entries: readonly RatchetAllowance[]): Set<string> => new Set(entries.map((entry) => entry.function));
-  return { base, head, files: chosen.length, allowed, unread, ...countedFunctions(before, after, earlierForms(before, after), { before: places(allowedBefore), after: places(allowed) }) };
+  return { base, head, files: chosen.length, allowed, unread, ...countedFunctions(before, after, earlierForms(before, after), { before: allowedBefore, after: new Set(allowed.map((entry) => entry.function)) }) };
 }
 
 /** This function reads the change and compares its functions with the limits. */

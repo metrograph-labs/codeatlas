@@ -41,8 +41,9 @@ async function commitOrNone(git: GitCall, ref: string): Promise<string | undefin
  * branch compares with the default branch, because each of its commits is a part of the change.
  */
 async function baseOfBranch(git: GitCall, main: string | undefined): Promise<string> {
-  const [into, head] = [main === undefined ? undefined : await commitOrNone(git, `refs/remotes/origin/${main}`), await commitOrNone(git, "HEAD")];
-  if (into === undefined || head === undefined) return "HEAD^1";
+  if (main === undefined) return "HEAD^1";
+  const [into, head] = [await commitOrNone(git, `refs/remotes/origin/${main}`), await commitOrNone(git, "HEAD")];
+  if (into === undefined || head === undefined) throw new Error(`The checkout does not have the default branch ${main}. Give it the full history (fetch-depth 0).`);
   // A commit that is in the default branch has no change against it
   return (await git(["merge-base", into, head])).trim() === head ? "HEAD^1" : into;
 }
@@ -75,9 +76,10 @@ async function baseOfEvent(git: GitCall, path: string): Promise<string> {
 }
 
 /**
- * This function gives the base of the change in a checkout. In CI, it is the first parent of a push or of the merge
- * commit of a pull request. On a branch that a person starts, it is the variable of the shared CI. On a computer, it is
- * the main branch of `origin`. It throws when no base is there, because a ratchet with no base has no read.
+ * This function gives the base of the change in a checkout. For a pull request, it is the first parent of the merge
+ * commit. For a push or a merge group, it is the commit before all its commits. For a new branch or a run that a person
+ * starts, it is the default branch. The variable of the shared CI comes before each of them. On a computer, it is the
+ * main branch of `origin`. It throws when no base is there, because a ratchet with no base has no read.
  */
 export async function defaultBase(git: GitCall, env: Readonly<Record<string, string | undefined>> = process.env): Promise<string> {
   const given = env[CI_BASE_VARIABLE] ?? "";

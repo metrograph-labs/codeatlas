@@ -93,7 +93,7 @@ The rules of the issues:
 - The label `atlas` stays on each issue. Without this label, the command does not find the issue, and it makes a new one.
 - The text of an issue names only its own repository. A copy in another repository is not a finding.
 
-With `--root`, the command scans one clean checkout and needs no catalog. Thus a repository keeps its own issues in step in its own CI. It uses its own token, and no personal token. The action `metrograph-labs/codeatlas/.github/actions/findings` does this. Without `apply: "true"`, it only shows the steps in the summary of the job. With it, the step stops on each branch that is not the default branch.
+With `--root`, the command scans one clean checkout and needs no catalog. With `--apply`, the remote `origin` of the checkout must be the repository of the issues. Thus a repository keeps its own issues in step in its own CI. It uses its own token, and no personal token. The action `metrograph-labs/codeatlas/.github/actions/findings` does this. Without `apply: "true"`, it only shows the steps in the summary of the job. With it, the step stops on each branch that is not the default branch.
 
 ```yaml
 name: Findings
@@ -140,7 +140,7 @@ The command `ratchet` compares the functions of a change with the merge base. It
 
 A hotspot is a function whose cognitive complexity times its commits of the last 90 days is over 60, with no test that reaches it. The number 60 is the limit of the complexity (15) times 4 commits. With no coverage report, the rule does not run, and the summary tells it.
 
-A function that is over a limit already does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name. A function with no name, for example a callback, has only its code.
+A function that is over a limit already does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name. A function with no name, for example a callback, has its place and then only its code. Thus an edit of a callback is not a new function.
 
 Some files need a rule of their own, so that no function goes past the ratchet:
 
@@ -165,7 +165,7 @@ With no option `--base`, the ratchet finds the commit before the change:
 | A new branch, or a run that a person starts | The default branch |
 | A computer | The main branch of `origin` |
 
-The checkout of a push needs the full history (`fetch-depth: 0`). With no commit before the push, the check fails.
+The checkout of a push or of a new branch needs the full history (`fetch-depth: 0`). When the commit is not in the checkout, the check fails.
 
 The script `lint` of this repository starts the ratchet. The shared CI has a step for that script, so a broken rule fails the check `CI OK`. The ruleset of `main` needs that check. The workflow `ratchet.yml` adds the summary table, and it can add the rule of the hotspots.
 
@@ -175,7 +175,7 @@ The exit code is 1 for a broken rule, and 2 when git or the parser gives no read
 
 The command `ratchet-history` starts the ratchet again on the last changes of the main branch of local clones. It changes no clone. It gives the share of the changes that each rule and each limit refuses. Thus a repository knows the cost of the ratchet before it starts the ratchet in its CI. A change counts only when it changes a source file that the ratchet reads.
 
-On 2026-12-28, the replay read the last 40 changes of 8 public repositories. The record is `labels/ratchet-history-2.json`. The rules of `ratchet/3` and `ratchet/4` refuse the same 49 of 99 changes of the first record, `labels/ratchet-history-1.json`.
+On 2026-12-28, the replay read the last 40 changes of 8 public repositories. The record is `labels/ratchet-history-2.json`. The record of the rules of `ratchet/3` is `labels/ratchet-history-1.json`. It has other changes.
 
 | Rule | Refused changes of 102 | Refused by this rule only |
 | --- | --- | --- |
@@ -188,7 +188,7 @@ These repositories did not have the ratchet. Thus half of their changes to sourc
 
 ### The ratchet in the checks of the ruleset
 
-A ratchet that no check of the ruleset needs stops no change. The command `ratchet-use` reads the rulesets and the workflows of each public repository that is not archived. A gated package is a package whose default branch has a ruleset with a check. The command gives one state to each repository with a gated package:
+A ratchet that no check of the ruleset needs stops no change. The command `ratchet-use` reads the rulesets and the workflows of each public repository that is not a fork and not archived. A gated package is a package whose default branch has a ruleset with a check. The command gives one state to each repository with a gated package:
 
 | State | Meaning |
 | --- | --- |
@@ -197,7 +197,7 @@ A ratchet that no check of the ruleset needs stops no change. The command `ratch
 | `shown` | The ratchet runs, but it cannot fail its job |
 | `none` | No job runs the ratchet |
 
-On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`.
+On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`. With `--require`, the exit code is 1 when a repository does not run the ratchet in such a check.
 
 ## Tools for agents
 

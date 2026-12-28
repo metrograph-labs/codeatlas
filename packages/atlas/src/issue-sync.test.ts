@@ -1,7 +1,6 @@
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { callerOf } from "@procedures/client";
 import { createMcpHost } from "@procedures/mcp-server";
-import { execFileSync } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
 import type { GhCall } from "./gh.ts";
 import { syncIssues } from "./issue-sync.ts";
@@ -37,9 +36,7 @@ function github(): { call: GhCall; commands: string[]; rows: IssueRow[] } {
 }
 
 describe("atlas.issueSync", () => {
-  const input = { repo: "o/r", path: repos.with({ "src/a.ts": flat("f", 30), "src/b.ts": flat("g", 20) }) };
-  const origin = (root: string, url: string): void => void execFileSync("git", ["-C", root, "remote", "add", "origin", url], { stdio: "pipe" });
-  origin(input.path, "https://github.com/o/r.git");
+  const input = { repo: "o/r", path: repos.origin(repos.with({ "src/a.ts": flat("f", 30), "src/b.ts": flat("g", 20) }), "o/r") };
 
   it("is a tool only when the host can write issues", () => {
     const names = (writeIssues: boolean, readOnly: boolean): string[] =>
@@ -78,7 +75,7 @@ describe("atlas.issueSync", () => {
     const sync = callerOf(atlasTools(queryOf(catalog.db), { writeIssues: true, github: call }).module);
     const other = repos.with({ "src/a.ts": flat("f", 30) });
     await expect(sync(["atlas", "issueSync"], { repo: "o/r", path: other })).rejects.toThrow("is not a clone of o/r");
-    origin(other, "https://github.com/p/r.git");
+    repos.origin(other, "p/r");
     await expect(sync(["atlas", "issueSync"], { repo: "o/r", path: other })).rejects.toThrow("is not a clone of o/r");
     expect(commands).toEqual([]);
   });

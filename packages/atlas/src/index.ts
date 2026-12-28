@@ -195,7 +195,7 @@ export type { ChangeContext, ChangeContextOptions } from "./change-context.ts";
 export { HISTORY_CHANGES, HISTORY_CHANGES_METRIC, HISTORY_DURATION_METRIC, HISTORY_LIMITS, HISTORY_MIN_COMPARED, HISTORY_RULES, RATCHET_HISTORY_VERSION, brokenRules, ratchetHistory, ratchetHistoryMarkdown } from "./ratchet-history.ts";
 export type { HistoryBreak, HistoryNoRead, HistoryRepo, HistoryRule, HistoryShare, LimitShare, RatchetHistory, RatchetHistoryOptions } from "./ratchet-history.ts";
 export { SUMMARY_CHECK, ratchetPatch } from "./ratchet-patch.ts";
-export { RATCHET_STATES, RATCHET_USE_METRIC, gatesOfOwner, gatesOfOwners, ratchetJobsOf, ratchetUse, ratchetUseMarkdown, ratchetUseOf, ratchetUserOf, requiredChecks, workflowOfCheck } from "./ratchet-use.ts";
+export { RATCHET_STATES, RATCHET_USE_DURATION_METRIC, RATCHET_USE_METRIC, gatesOfOwner, gatesOfOwners, ratchetJobsOf, ratchetUse, ratchetUseMarkdown, ratchetUseOf, ratchetUserOf, requiredChecks, workflowOfCheck } from "./ratchet-use.ts";
 export type { GatesRead, RatchetJob, RatchetState, RatchetUseRead, RatchetUseReport, RatchetUser, RepoGates, RepositoryRuleset, WorkflowText } from "./ratchet-use.ts";
 export type { ChangedFile, RatchetAllowance, RatchetComparison, RatchetDimension, RatchetFunction, RatchetOptions, RatchetReport, RatchetRow, RatchetUnread, RatchetValues, RatchetVerdict } from "./ratchet.ts";
 export { repoOfRemote, rescanRepo, scanRepoInto } from "./rescan.ts";

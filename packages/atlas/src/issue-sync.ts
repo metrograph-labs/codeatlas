@@ -29,7 +29,7 @@ export interface SyncOptions {
   readonly call?: GhCall | undefined;
 }
 
-/** This function throws when the remote `origin` of a checkout is not the repository. The issues must not show the code of another repository. */
+/** The command and the procedure call this function before they write. It throws when the remote `origin` of a checkout is not the repository. The issues must not show the code of another repository. */
 export function checkOrigin(root: string, slug: string): void {
   const origin = originOf(root);
   const found = origin === undefined ? undefined : `${ownerOfCheckout(root)}/${repoOfRemote(origin)}`;

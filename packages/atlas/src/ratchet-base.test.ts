@@ -60,6 +60,8 @@ describe("defaultBase", () => {
   it("gives the default branch for a new branch and for a run that a person starts, but not on the default branch", async () => {
     const { root, main } = pullCheckout();
     const repository = { default_branch: "trunk" };
+    // Without the default branch, the earlier commits of the branch have no read
+    await expect(defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, { before: "0".repeat(40), repository }) })).rejects.toThrow("does not have the default branch trunk");
     git(root, "update-ref", "refs/remotes/origin/trunk", main);
     for (const event of [{ before: "0".repeat(40), repository }, { inputs: {}, repository }]) expect(await defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, event) })).toBe(main);
     git(root, "update-ref", "refs/remotes/origin/trunk", "HEAD");

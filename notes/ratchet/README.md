@@ -21,4 +21,5 @@ Read these points first:
 - A patch no longer applies after a change of the same lines. Write it again with the command.
 - `runner-gate-test` has one job only, so a person made its patch. The ratchet is a step of that job.
 - `capacity` has a limit for its jobs at one time. Its patch adds one job, so check that limit first.
+- After the last patch, a scheduled job can start `ratchet-use --require`. It fails when a repository no longer runs the ratchet in a check of its ruleset. No workflow starts it now.
 - One step in the shared workflow `reusable-ci.yml` can do the work of all patches. Its owner decides that.

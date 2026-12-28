@@ -3,7 +3,7 @@
  * runs holds no gain: a change with a broken rule merges. `gates.ts` tells which workflows run the ratchet. This module
  * also reads the rulesets, so it tells which repositories cannot merge past it.
  *
- * A gated package is a package of a public repository that is not archived. The default branch of the repository has an
+ * A gated package is a package of a public repository that is not a fork and not archived. The default branch of the repository has an
  * active ruleset with a check of the ruleset.
  */
 import { matchesGlob } from "node:path";
@@ -22,6 +22,9 @@ const diagnostic = diagnostics(ATLAS_SCOPE);
 
 /** The gauge of the repositories with a gated package, by the state of the ratchet. */
 export const RATCHET_USE_METRIC: string = "codeatlas.ratchet.use.repositories";
+
+/** The metric of the duration of a read, in seconds, by the outcome: ok, no-read or failed. */
+export const RATCHET_USE_DURATION_METRIC: string = "codeatlas.ratchet.use.duration";
 
 /** The repositories of one page. Each one brings the text of its workflows, and GitHub ends a larger query with a 502. */
 export const USE_PAGE = 8;
@@ -73,7 +76,7 @@ export interface RatchetUser {
 
 /** The answer over all owners. The two counts of the gate are `gated` and `requiring`. */
 export interface RatchetUseReport {
-  /** The public repositories that are not archived and that got a read. */
+  /** The public repositories that are not a fork, are not archived and got a read. */
   readonly repositories: number;
   /** The repositories with a gated package. */
   readonly gated: number;
@@ -302,7 +305,7 @@ async function pageOf(login: string, after: string | null, call: GraphqlCall): P
   return page;
 }
 
-/** This function reads the public repositories of one owner that are not archived. It throws when a page does not read. */
+/** This function reads the public repositories of one owner that are not a fork and not archived. It throws when a page does not read. */
 export async function gatesOfOwner(login: string, call: GraphqlCall = ghGraphql): Promise<GatesRead> {
   const repos: RepoGates[] = [];
   const unread: { name: string; cause: string }[] = [];
@@ -348,17 +351,31 @@ export interface RatchetUseRead {
   readonly repos: readonly RepoGates[];
 }
 
+/** This function records the count of each state. A read with a missing part has no counts, because its 0 is not a count. */
+function recordStates({ users }: RatchetUseReport): void {
+  const gauge = metrics.getMeter(ATLAS_SCOPE).createGauge(RATCHET_USE_METRIC, { unit: "{repository}", description: "The repositories with a gated package, by the state of the ratchet." });
+  for (const state of RATCHET_STATES) gauge.record(users.filter((user) => user.state === state).length, { "codeatlas.ratchet.state": state });
+}
+
 /** This function reads the repositories of each owner, and gives which ones run the ratchet in a check of the ruleset. */
 export async function ratchetUse(logins: readonly string[] = LOGINS, call: GraphqlCall = ghGraphql): Promise<RatchetUseRead> {
-  return await spanOf("codeatlas.ratchet.use", async (span) => {
-    const read = await gatesOfOwners(logins, call);
-    const report = ratchetUseOf(read);
-    const gauge = metrics.getMeter(ATLAS_SCOPE).createGauge(RATCHET_USE_METRIC, { unit: "{repository}", description: "The repositories with a gated package, by the state of the ratchet." });
-    for (const state of RATCHET_STATES) gauge.record(report.users.filter((user) => user.state === state).length, { "codeatlas.ratchet.state": state });
-    span.setAttributes({ "codeatlas.ratchet.use.repositories": report.repositories, "codeatlas.ratchet.use.gated": report.gated, "codeatlas.ratchet.use.requiring": report.requiring, "codeatlas.ratchet.use.unread": report.unread.length });
-    if (report.unread.length > 0) diagnostic.warn(`${report.unread.length} repositories or owners have no read, so their required checks are not known.`, { "codeatlas.ratchet.use.unread": report.unread.length });
-    return { report, repos: read.repos };
-  });
+  const meter = metrics.getMeter(ATLAS_SCOPE);
+  const duration = meter.createHistogram(RATCHET_USE_DURATION_METRIC, { unit: "s", description: "The duration of a read of the repositories that run the ratchet." });
+  const started = performance.now();
+  let outcome = "failed";
+  try {
+    return await spanOf("codeatlas.ratchet.use", async (span) => {
+      const read = await gatesOfOwners(logins, call);
+      const report = ratchetUseOf(read);
+      outcome = report.unread.length === 0 ? "ok" : "no-read";
+      if (report.unread.length === 0) recordStates(report);
+      span.setAttributes({ "codeatlas.ratchet.use.repositories": report.repositories, "codeatlas.ratchet.use.gated": report.gated, "codeatlas.ratchet.use.requiring": report.requiring, "codeatlas.ratchet.use.unread": report.unread.length });
+      if (report.unread.length > 0) diagnostic.warn(`${report.unread.length} repositories or owners have no read, so their required checks are not known.`, { "codeatlas.ratchet.use.unread": report.unread.length });
+      return { report, repos: read.repos };
+    });
+  } finally {
+    duration.record((performance.now() - started) / 1000, { "codeatlas.ratchet.use.outcome": outcome });
+  }
 }
 
 /** This function writes the report as Markdown. */
