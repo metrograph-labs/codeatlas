@@ -1,5 +1,6 @@
 // The action findings with its own script and the real GitHub CLI, against a scripted server: the acceptance of CA22 of
 // docs/ROADMAP.md on the wire. No request goes to GitHub.
+import { startScriptedServer } from "@mark1russell7/rigor-testkit/http";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { scriptOf } from "./testing/action-step.ts";
 import { GitRepos } from "./testing/git-repo.ts";
@@ -14,7 +15,7 @@ describe("the action findings on the wire", () => {
   let github: ScriptedGitHub;
   let root: string;
   beforeEach(() => {
-    github = new ScriptedGitHub(repos.empty());
+    github = new ScriptedGitHub(repos.empty(), startScriptedServer);
     root = repos.with({ "src/a.ts": flat("f", 30), "src/b.ts": flat("g", 20) });
   });
 

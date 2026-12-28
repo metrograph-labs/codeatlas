@@ -6,7 +6,7 @@
  * No request can go to GitHub: the host is `github.localhost`, the login is not real, and each request goes to a door
  * on this computer. The GraphQL API has one address, so the door adds the name of the query to the path.
  */
-import { startScriptedServer, type ScriptedRequest, type ScriptedRoute } from "@mark1russell7/rigor-testkit/http";
+import type { ScriptedRequest, ScriptedRoute, startScriptedServer } from "@mark1russell7/rigor-testkit/http";
 import { mkdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -90,16 +90,19 @@ const CHANGES: Readonly<Record<string, (issue: FalseIssue, input: ChangeInput) =
 export class ScriptedGitHub {
   readonly issues: FalseIssue[] = [];
   readonly #bin: string;
+  readonly #start: typeof startScriptedServer;
 
-  constructor(bin: string) {
+  /** The test gives the start of the scripted server, because this folder is not a test for the check of the imports. */
+  constructor(bin: string, start: typeof startScriptedServer) {
     this.#bin = bin;
+    this.#start = start;
   }
 
   /** This method starts a step of an action, does its changes on the issues, and gives the result and the names of the changes. */
   async run(script: string, env: Readonly<Record<string, string>>): Promise<{ step: StepResult; changes: string[] }> {
     const config = join(this.#bin, "gh-config");
     mkdirSync(config, { recursive: true });
-    const server = await startScriptedServer({ routes: routesOf(this.issues) });
+    const server = await this.#start({ routes: routesOf(this.issues) });
     const door = await startDoor(server.url);
     try {
       const url = `http://127.0.0.1:${(door.address() as AddressInfo).port}`;

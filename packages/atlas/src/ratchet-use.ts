@@ -261,7 +261,7 @@ export function requiredChecks(rulesets: readonly RepositoryRuleset[], branch: s
 }
 
 /** This function gives the text of a blob. A text that GitHub cut is not a read, so it throws. */
-function textOf(blob: z.infer<typeof Blob>, path: string): string {
+function fullTextOf(blob: z.infer<typeof Blob>, path: string): string {
   if (blob?.isTruncated === true || typeof blob?.text !== "string") throw new Error(`GitHub gave no full text of ${path}`);
   return blob.text;
 }
@@ -270,14 +270,14 @@ function textOf(blob: z.infer<typeof Blob>, path: string): string {
 function factsOfNode(owner: string, node: Repository): RepoGates {
   if (node.rulesets === null) throw new Error("GitHub gave no rulesets.");
   if (node.rulesets.totalCount > node.rulesets.nodes.length) throw new Error(`GitHub gave ${node.rulesets.nodes.length} of ${node.rulesets.totalCount} rulesets.`);
-  const manifest = node.manifest == null ? undefined : Manifest.parse(JSON.parse(textOf(node.manifest, "package.json")));
+  const manifest = node.manifest == null ? undefined : Manifest.parse(JSON.parse(fullTextOf(node.manifest, "package.json")));
   const folders = (node.packages?.entries ?? []).filter((entry) => entry.type === "tree").map((entry) => entry.name);
   return {
     owner,
     repo: node.name,
     packages: [...(manifest === undefined ? [] : [manifest.name ?? node.name]), ...folders.map((name) => `packages/${name}`)],
     required: node.defaultBranchRef === null ? [] : requiredChecks(node.rulesets.nodes, node.defaultBranchRef.name),
-    workflows: (node.workflows?.entries ?? []).filter((entry) => /\.ya?ml$/.test(entry.name)).map((entry) => ({ path: `.github/workflows/${entry.name}`, text: textOf(entry.object, entry.name) })),
+    workflows: (node.workflows?.entries ?? []).filter((entry) => /\.ya?ml$/.test(entry.name)).map((entry) => ({ path: `.github/workflows/${entry.name}`, text: fullTextOf(entry.object, entry.name) })),
     lint: manifest?.scripts?.["lint"] ?? "",
   };
 }
