@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { SpanStatusCode } from "@opentelemetry/api";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { callerOf } from "@procedures/client";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { DIMENSIONS, dimensionCounts } from "./dimensions.ts";
@@ -84,10 +84,10 @@ describe("compareRatchet", () => {
     expect(compareRatchet([fn("a.ts", "f", 20, "h")], [fn("a.ts", "f", 20, "h"), fn("b.ts", "f", 20, "h")]).added.map((row) => row.path)).toEqual(["b.ts"]);
   });
 
-  it("gives the rise of the total, and two changes in a row give the sum of their rises", () => {
+  it("gives the rise of the total, and two changes in a row give the sum of their rises", async () => {
     const functions = fc.uniqueArray(fc.record({ name: fc.constantFrom("a", "b", "c", "d", "e"), value: fc.nat(40) }), { selector: (f) => f.name }).map((list) => list.map((f) => fn("a.ts", f.name, f.value)));
     const total = (list: readonly RatchetFunction[]): number => list.reduce((sum, f) => sum + Math.max(0, f.values.cognitive - RATCHET_LIMITS.cognitive), 0);
-    fc.assert(
+    await fc.assert(
       fc.property(functions, functions, functions, (a, b, c) => {
         expect(compareRatchet(a, b).rise.cognitive).toBe(total(b) - total(a));
         expect(compareRatchet(a, b).rise.cognitive + compareRatchet(b, c).rise.cognitive).toBe(compareRatchet(a, c).rise.cognitive);
@@ -114,9 +114,9 @@ describe("the readers of git", () => {
     expect(() => changedFilesOf("x\0y\0")).toThrow("does not know");
   });
 
-  it("reads blobs with any bytes", () => {
+  it("reads blobs with any bytes", async () => {
     const id = (i: number): string => String(i).padStart(40, "0");
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.string({ unit: "binary" })), (texts) => {
         const bytes = texts.map((text, i) => `${id(i)} blob ${Buffer.byteLength(text)}\n${Buffer.from(text).toString("latin1")}\n`).join("");
         expect([...blobsOf(bytes)]).toEqual(texts.map((text, i) => [id(i), Buffer.from(text).toString("utf8")]));

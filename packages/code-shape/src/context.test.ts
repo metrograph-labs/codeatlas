@@ -1,5 +1,5 @@
 import { seedsFrom } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   calledNames, changedLines, codeContext, functionSpans, isCode, maskCode, MAX_CALLEES, MAX_CALLERS, MAX_SNIPPET_LINES,
@@ -91,7 +91,7 @@ describe("functionSpans", () => {
     expect(spansOf(lines("const one = (a) => a", "const two = b => ({", "  b,", "})", "go()"))).toEqual(["one:1-1", "two:2-4"]);
   });
 
-  it("finds each generated function at its lines, for all strings, comments and nesting in its body", () => {
+  it("finds each generated function at its lines, for all strings, comments and nesting in its body", async () => {
     const names = ["alpha", "beta", "gamma", "delta", "omega", "sigma", "kappa", "theta"];
     const statements: readonly (readonly string[])[] = [['const v = "a { ( function x() {";'], ["// } ) function y() {"], ["if (v) { other(v); }"], ["const re = /[{(]+/g;"], ["const t = `${other(1)} { `;"], ["for (const x of xs) {", "  use(x);", "}"]];
     const forms = { function: (name: string) => `export function ${name}(a, b) {`, arrow: (name: string) => `const ${name} = async (a) => {`, method: (name: string) => `${name}(a) {`, expression: (name: string) => `const ${name} = function (a) {` };
@@ -110,7 +110,7 @@ describe("functionSpans", () => {
       });
       expect(spansOf(rows.join("\n")).filter((span) => names.includes(span.split(":")[0] ?? ""))).toEqual(want);
     });
-    for (const seed of seedsFrom(process.env["SEED"], [11, 67, 2026])) fc.assert(property, { seed, numRuns: 50 });
+    for (const seed of seedsFrom(process.env["SEED"], [11, 67, 2026])) await fc.assert(property, { seed, numRuns: 50 });
   });
 });
 
@@ -216,7 +216,7 @@ describe("renderContext", () => {
     expect(renderContext(context, ["src/address.ts"], 0).text).toBe("");
   });
 
-  it("never takes more than its budget for blocks, and counts each part that has no place", () => {
+  it("never takes more than its budget for blocks, and counts each part that has no place", async () => {
     const property = fc.property(fc.array(fc.integer({ min: 1, max: 80 }), { minLength: 1, maxLength: 6 }), fc.integer({ min: 50, max: 3000 }), (sizes, budget) => {
       const files: Record<string, string> = { "src/main.ts": sizes.map((_, i) => `export function changed${i}() {\n  return dep${i}();\n}`).join("\n") };
       for (const [i, size] of sizes.entries()) {
@@ -229,7 +229,7 @@ describe("renderContext", () => {
       expect(out.functions).toBe(sizes.length);
       expect(out.blocks + out.dropped).toBe(2 * sizes.length);
     });
-    for (const seed of seedsFrom(process.env["SEED"], [5, 89, 2027])) fc.assert(property, { seed, numRuns: 30 });
+    for (const seed of seedsFrom(process.env["SEED"], [5, 89, 2027])) await fc.assert(property, { seed, numRuns: 30 });
   });
 });
 

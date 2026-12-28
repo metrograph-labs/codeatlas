@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { callerOf } from "@procedures/client";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { queryOf } from "./query.ts";
 import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetFunction } from "./ratchet.ts";
@@ -46,8 +46,8 @@ describe("hotspotReading", () => {
     expect(hotspotReading(pair(13, 14), { churn: new Map([["a.ts", 9]]), coverage: [] })).toMatchObject({ functions: 1, valued: 0, grown: [] });
   });
 
-  it("refuses exactly the untested functions over the limit whose complexity rises", () => {
-    fc.assert(
+  it("refuses exactly the untested functions over the limit whose complexity rises", async () => {
+    await fc.assert(
       fc.property(fc.nat(40), fc.nat(40), fc.nat(12), fc.nat(2), (before, after, commits, hits) => {
         const { grown } = hotspotReading(pair(before, after), facts(commits, hits));
         expect(grown.length === 1).toBe(hits === 0 && before * commits > HOTSPOT_LIMIT && after > before);

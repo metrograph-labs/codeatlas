@@ -1,5 +1,5 @@
 import { HOMES } from "@mark1russell7/conventions";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
 import { manifestsOfRepo } from "./manifests.ts";
@@ -129,8 +129,8 @@ describe("precisionOf", () => {
 describe("categoriesOf", () => {
   const pair = fc.record({ given: fc.constantFrom("a", "b", "c", "none"), truth: fc.constantFrom("a", "b", "c", "none") });
 
-  it("counts each item one time as given and one time as true", () => {
-    fc.assert(
+  it("counts each item one time as given and one time as true", async () => {
+    await fc.assert(
       fc.property(fc.array(pair, { maxLength: 40 }), (pairs) => {
         const rows = categoriesOf(pairs);
         const total = (of: (row: (typeof rows)[number]) => number): number => rows.reduce((sum, row) => sum + of(row), 0);
@@ -145,8 +145,8 @@ describe("categoriesOf", () => {
     );
   });
 
-  it("gives the precision of a category as the recall of the exchanged labels", () => {
-    fc.assert(
+  it("gives the precision of a category as the recall of the exchanged labels", async () => {
+    await fc.assert(
       fc.property(fc.array(pair, { maxLength: 40 }), (pairs) => {
         const other = new Map(categoriesOf(pairs.map((p) => ({ given: p.truth, truth: p.given }))).map((row) => [row.label, row]));
         for (const row of categoriesOf(pairs)) expect([row.low, row.high, row.misses]).toEqual([other.get(row.label)?.recallLow, other.get(row.label)?.recallHigh, other.get(row.label)?.missed]);

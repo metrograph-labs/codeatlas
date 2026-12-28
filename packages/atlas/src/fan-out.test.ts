@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callerOf } from "@procedures/client";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { FIRST_PROMPT_VERSION, fanOutMarkdown, fanOutPlan, JUDGMENT_COST, judgmentTokens, planFanOut, type FanOutPlan } from "./fan-out.ts";
 import { queryOf } from "./query.ts";
@@ -41,8 +41,8 @@ describe("planFanOut", () => {
     expect(planFanOut(functions, judged, { prompt: FIRST_PROMPT_VERSION, model: "m", budget: 1e9 })).toMatchObject({ paid: 1, open: 3 });
   });
 
-  it("stays under the budget, and the runs of a plan end with no open function", () => {
-    fc.assert(
+  it("stays under the budget, and the runs of a plan end with no open function", async () => {
+    await fc.assert(
       fc.property(population, fc.nat(40_000), (functions, budget) => {
         const first = plan(functions, budget);
         expect(first.tokens).toBeLessThanOrEqual(budget);

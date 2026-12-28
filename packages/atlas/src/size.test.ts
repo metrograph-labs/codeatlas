@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { GhCall } from "./gh.ts";
 import { corpusSize, corpusSizeMarkdown, readCorpusSize, sizeArgs, sizesOf, type RepoSize } from "./size.ts";
@@ -41,9 +41,9 @@ describe("the size of the corpus", () => {
     expect(corpusSizeMarkdown(size)).toContain("| Private, in use | no read | no read | no read |");
   });
 
-  it("loses no repository and no byte, for each set of flags", () => {
+  it("loses no repository and no byte, for each set of flags", async () => {
     const repo: fc.Arbitrary<RepoSize> = fc.record({ private: fc.boolean(), archived: fc.boolean(), fork: fc.boolean(), bytes: fc.nat(1e9), tsjsBytes: fc.constant(0) });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(repo), (repos) => {
         const size = corpusSize(repos, "x");
         const groups = [size.publicActive, size.archived, size.forks, ...(size.privateActive === null ? [] : [size.privateActive])];
