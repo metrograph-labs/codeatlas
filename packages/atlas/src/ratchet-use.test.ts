@@ -1,0 +1,233 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
+import { callerOf } from "@procedures/client";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { gateStepsOf } from "./gates.ts";
+import { LOGINS } from "./owners.ts";
+import type { GraphqlCall } from "./pulls.ts";
+import { queryOf } from "./query.ts";
+import { ratchetPatch } from "./ratchet-patch.ts";
+import { ratchetUseCommand } from "./ratchet-use-cli.ts";
+import { gatesOfOwners, RATCHET_USE_METRIC, ratchetUse, ratchetUseMarkdown, ratchetUserOf, requiredChecks, type RepoGates } from "./ratchet-use.ts";
+import { Catalog } from "./store.ts";
+import { GitRepos } from "./testing/git-repo.ts";
+import { atlasTools } from "./tools.ts";
+
+const repos = new GitRepos();
+const folder = mkdtempSync(join(tmpdir(), "atlas-use-"));
+afterAll(() => {
+  repos.removeAll();
+  rmSync(folder, { recursive: true });
+});
+
+const COMMIT = "c".repeat(40);
+const STEP = `- uses: metrograph-labs/codeatlas/.github/actions/ratchet@${COMMIT}`;
+
+interface Shape {
+  readonly on?: string;
+  readonly job?: string;
+  readonly step?: string;
+  readonly summary?: string;
+  readonly needs?: string;
+  readonly read?: string;
+  readonly name?: string;
+}
+
+/** The text of a workflow with a job `ratchet` and a summary job. Each field of the shape changes one part. */
+const ci = ({ on = "pull_request", job = "", step = STEP, summary = "    if: ${{ !cancelled() }}\n", needs = "[ci, ratchet]", read = "${{ toJSON(needs) }}", name = "CI OK" }: Shape = {}): string => `name: CI
+on:
+  ${on}:
+jobs:
+  ci:
+    uses: mark1russell7/template/.github/workflows/reusable-ci.yml@${COMMIT} # main
+  ratchet:
+    runs-on: ubuntu-latest
+${job}    steps:
+      ${step}
+
+  # The summary of the jobs
+  ci-ok:
+    name: ${name}
+${summary}    needs: ${needs}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: mark1russell7/template/.github/actions/gate-summary@${COMMIT} # main
+        with:
+          needs: ${read}
+`;
+
+const facts = (text: string, more: Partial<RepoGates> = {}): RepoGates => ({ owner: "acme", repo: "app", packages: ["app"], required: ["CI OK"], lint: "", workflows: [{ path: ".github/workflows/ci.yml", text }], ...more });
+const stateOf = (text: string, more?: Partial<RepoGates>): string => ratchetUserOf(facts(text, more)).state;
+
+describe("ratchetUserOf", () => {
+  it("counts a job that a required summary needs, and a job that is the required check", () => {
+    expect(ratchetUserOf(facts(ci()))).toMatchObject({ state: "required", jobs: [{ job: "ratchet", check: "CI OK" }] });
+    expect(ratchetUserOf(facts(ci({ needs: "[ci]" }), { required: ["ratchet"] }))).toMatchObject({ state: "required", jobs: [{ check: "ratchet" }] });
+    expect(stateOf(ci({ name: "${{ github.event.pull_request.draft && 'Wait' || 'CI OK' }}" }))).toBe("required");
+  });
+
+  it.each([
+    ["the check is not required", ci(), { required: ["Security OK"] }],
+    ["the summary does not need the job", ci({ needs: "[ci]" }), {}],
+    ["GitHub skips the summary after a fail, and a skipped check passes", ci({ summary: "" }), {}],
+    ["the summary does not read the results", ci({ read: "none" }).replace("needs: none", "text: none"), {}],
+  ])("gives enforced when %s", (_name, text, more) => {
+    expect(stateOf(text, more)).toBe("enforced");
+  });
+
+  it.each([
+    ["the mode is warn", ci({ step: `${STEP}\n        with:\n          mode: warn` })],
+    ["the mode is an expression", ci({ step: `${STEP}\n        with:\n          mode: \${{ vars.MODE }}` })],
+    ["the step continues after a fail", ci({ step: `${STEP}\n        continue-on-error: true` })],
+    ["the job continues after a fail", ci({ job: "    continue-on-error: true\n" })],
+    ["a condition can skip the job", ci({ job: "    if: vars.RATCHET == 'on'\n" })],
+    ["the workflow does not start for a pull request", ci({ on: "push" })],
+  ])("gives shown when %s", (_name, text) => {
+    expect(stateOf(text)).toBe("shown");
+  });
+
+  it("gives none with no job, and counts the local action and the script lint only in the atlas", () => {
+    const local = ci({ step: "- uses: ./.github/actions/ratchet" });
+    const none = ci({ step: "- run: pnpm test" });
+    const lint = "node packages/atlas/src/cli.ts ratchet";
+    expect([stateOf(none), stateOf(local), stateOf(none, { lint })]).toEqual(["none", "none", "none"]);
+    expect([stateOf(local, { repo: "codeatlas" }), stateOf(none, { repo: "codeatlas", lint }), stateOf(none, { repo: "codeatlas", lint: `${lint} --warn` })]).toEqual(["required", "required", "none"]);
+  });
+
+  it("does not count a step that continues after a fail as enforced in the catalog", () => {
+    const enforced = (text: string): (boolean | undefined)[] => gateStepsOf("ci.yml", text).map((step) => step.enforced);
+    expect([enforced(ci()), enforced(ci({ step: `${STEP}\n        continue-on-error: true` })), enforced(ci({ job: "    continue-on-error: true\n" }))]).toEqual([[true], [false], [false]]);
+  });
+});
+
+const ruleset = (context: string, more: object = {}): Parameters<typeof requiredChecks>[0][number] => ({
+  name: context,
+  enforcement: "ACTIVE",
+  target: "BRANCH",
+  conditions: { refName: { include: ["~DEFAULT_BRANCH"], exclude: [] } },
+  rules: { nodes: [{ parameters: { requiredStatusChecks: [{ context }] } }, { parameters: null }] },
+  ...more,
+});
+
+describe("requiredChecks", () => {
+  it("reads only the active rulesets that hold the default branch", () => {
+    const refName = (include: string[], exclude: string[] = []): object => ({ conditions: { refName: { include, exclude } } });
+    const rows = [ruleset("B"), ruleset("A", refName(["refs/heads/ma*"])), ruleset("off", { enforcement: "DISABLED" }), ruleset("tag", { target: "TAG" }), ruleset("other", refName(["refs/heads/dev"])), ruleset("out", refName(["~ALL"], ["refs/heads/main"]))];
+    expect(requiredChecks(rows, "main")).toEqual(["A", "B"]);
+  });
+});
+
+const node = (name: string, text: string | null, more: object = {}): object => ({
+  name,
+  defaultBranchRef: { name: "main" },
+  rulesets: { totalCount: 1, nodes: [ruleset("CI OK")] },
+  manifest: { text: JSON.stringify({ name, scripts: { lint: "x" } }), isTruncated: false },
+  packages: { entries: [{ name: "core", type: "tree" }, { name: "README.md", type: "blob" }] },
+  workflows: { entries: [{ name: "ci.yml", type: "blob", object: { text, isTruncated: text === null } }] },
+  ...more,
+});
+const reply = (nodes: readonly object[], endCursor: string | null = null): string => JSON.stringify({ data: { repositoryOwner: { repositories: { pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes } } } });
+const NONE = ci({ step: "- run: pnpm test" }).replace(/ {2}ratchet:[\s\S]*?\n\n/, "").replace("[ci, ratchet]", "[ci]");
+
+/** The scripted owners: a page with a cursor, a repository with no full read, one with no package, and an owner that fails. */
+const github: GraphqlCall = async (_query, { login, after }) => {
+  if (login === "broken") throw new Error("HTTP 502\nmore");
+  if (after === undefined) return reply([node("app", ci()), node("cut", null)], "next");
+  return reply([node("tool", NONE), node("docs", NONE, { manifest: null, packages: null }), node("open", NONE, { rulesets: { totalCount: 0, nodes: [] } }), node("bad", "jobs: [")]);
+};
+
+describe("ratchetUse", () => {
+  it("counts the repositories with a gated package and the ones that require the ratchet, and names each one with no read", async () => {
+    const { report } = await ratchetUse(["acme", "broken"], github);
+    expect(report).toMatchObject({ repositories: 5, gated: 2, requiring: 1 });
+    expect(report.users.map((user) => [user.repo, user.packages, user.state])).toEqual([["app", 2, "required"], ["tool", 2, "none"]]);
+    expect(report.unread).toEqual([{ name: "acme/cut", cause: "GitHub gave no full text of ci.yml" }, { name: "broken", cause: "HTTP 502" }, { name: "acme/bad", cause: "The workflow does not parse: .github/workflows/ci.yml" }]);
+    const markdown = ratchetUseMarkdown(report);
+    expect(markdown).toContain("2 of 5 public repositories hold a gated package. 1 of them run the ratchet in a required check.");
+    expect(markdown).toContain("| `acme/app` | 2 | CI OK | required | `.github/workflows/ci.yml` ratchet |");
+  });
+
+  it("refuses a part of a read: an error next to data, a missing cursor, and rulesets that GitHub left out", async () => {
+    const cause = async (text: string): Promise<string | undefined> => (await gatesOfOwners(["acme"], async () => text)).unread[0]?.cause;
+    expect(await cause(JSON.stringify({ ...JSON.parse(reply([])), errors: [{ message: "a part" }] }))).toBe("a part");
+    expect(await cause(reply([]).replace('"hasNextPage":false', '"hasNextPage":true'))).toContain("no cursor");
+    expect(await cause(JSON.stringify({ data: { repositoryOwner: null } }))).toContain("no owner");
+    expect(await cause(reply([node("app", ci(), { rulesets: { totalCount: 60, nodes: [] } })]))).toBe("GitHub gave 0 of 60 rulesets.");
+  });
+
+  it("has one span with the counts, a gauge for each state, and a log record for a missing read", async () => {
+    const capture = captureTelemetry();
+    capture.register();
+    try {
+      await ratchetUse(["acme"], github);
+      const span = (await capture.spans()).find((one) => one.name === "codeatlas.ratchet.use");
+      expect(span?.attributes).toMatchObject({ "codeatlas.ratchet.use.gated": 2, "codeatlas.ratchet.use.requiring": 1, "codeatlas.ratchet.use.unread": 2 });
+      const points = (await capture.metricPoints()).filter((point) => point.name === RATCHET_USE_METRIC);
+      expect(points.map((point) => point.attributes["codeatlas.ratchet.state"])).toEqual(["required", "enforced", "shown", "none"]);
+      expect((await capture.logRecords()).map((log) => log.severityText)).toEqual(["WARN"]);
+    } finally {
+      await capture.shutdown();
+    }
+  });
+
+  it("answers as the procedure atlas.ratchetUse", async () => {
+    const db = new Catalog(":memory:");
+    try {
+      const tools = atlasTools(queryOf(db), { github: async (args) => await github("", args.includes("after=next") ? { after: "next" } : {}) });
+      const answer = await callerOf(tools.module)(["atlas", "ratchetUse"], {});
+      expect(answer).toMatchObject({ gated: 4, requiring: 2 });
+      expect(answer).not.toHaveProperty("repos");
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("the patches", () => {
+  /** This function applies a patch with git in a new repository, and gives the new text of the workflow. */
+  function applied(text: string, path = ".github/workflows/ci.yml"): string {
+    const root = repos.with({ [path]: text });
+    execFileSync("git", ["-C", root, "apply", "-"], { input: ratchetPatch({ workflows: [{ path, text }] }, COMMIT), stdio: "pipe" });
+    return readFileSync(join(root, path), "utf8");
+  }
+
+  it.each([
+    ["a list on one line", NONE],
+    ["one job", NONE.replace("[ci]", "ci")],
+    ["a list on more lines", NONE.replace("needs: [ci]", "needs:\n      - ci")],
+    ["lines that end with CR LF", NONE.replaceAll("\n", "\r\n")],
+  ])("put the ratchet into the required check with %s", (_name, text) => {
+    expect(stateOf(text)).toBe("none");
+    const after = applied(text);
+    expect(stateOf(after)).toBe("required");
+    expect(after.includes("\r\n")).toBe(text.includes("\r\n"));
+  });
+
+  it("use the pins of the workflow, and stop for a workflow that they do not know", () => {
+    const pinned = NONE.replace("jobs:\n", `jobs:\n  build:\n    steps:\n      - uses: actions/checkout@${"d".repeat(40)} # v9\n`);
+    expect(applied(pinned)).toContain(`      - uses: actions/checkout@${"d".repeat(40)} # v9\n        with:\n          persist-credentials: false\n          fetch-depth: 0`);
+    expect(() => applied(NONE.replace("    needs: [ci]\n", ""))).toThrow("needs");
+    expect(() => applied(ci())).toThrow("already");
+    expect(() => applied(NONE.trimEnd())).toThrow("no line end");
+    expect(() => applied(NONE.replace("CI OK", "Other"))).toThrow("No workflow");
+  });
+
+  it("come from the command, one for each repository that does not require the ratchet", async () => {
+    const lines: string[] = [];
+    const write = vi.spyOn(process.stderr, "write").mockImplementation((text) => lines.push(String(text)) > 0);
+    try {
+      const options = ["--out", join(folder, "use.json"), "--markdown", join(folder, "use.md"), "--patches", folder];
+      expect(await ratchetUseCommand(options, github)).toBe(2);
+      expect(await ratchetUseCommand([...options, "--commit", COMMIT], async (query, variables) => await github(query, { ...variables, login: "acme" }))).toBe(1);
+    } finally {
+      write.mockRestore();
+    }
+    expect(JSON.parse(readFileSync(join(folder, "use.json"), "utf8"))).toMatchObject({ gated: 4, requiring: 2 });
+    expect(readFileSync(join(folder, LOGINS[0] ?? "", "tool.patch"), "utf8")).toContain("+    needs: [ci, ratchet]");
+    expect(() => readFileSync(join(folder, LOGINS[0] ?? "", "app.patch"))).toThrow();
+    expect(lines.join("")).toContain("2 of 4 repositories with a gated package run the ratchet in a required check");
+  });
+});

@@ -50,7 +50,23 @@ describe("defaultBase", () => {
     expect(await defaultBase(callOf(root), env)).toBe(base);
   });
 
-  it("gives the first parent for a push, and the variable of the shared CI before each event", async () => {
+  it("gives the commit before a push, and throws when the checkout does not have it", async () => {
+    const { root, base } = pullCheckout();
+    expect(await defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, { before: base }) })).toBe(base);
+    await expect(defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, { before: "a".repeat(40) }) })).rejects.toThrow("fetch-depth 0");
+    expect(await defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, { merge_group: { base_sha: base } }) })).toBe(base);
+  });
+
+  it("gives the default branch for a new branch and for a run that a person starts, but not on the default branch", async () => {
+    const { root, main } = pullCheckout();
+    const repository = { default_branch: "trunk" };
+    git(root, "update-ref", "refs/remotes/origin/trunk", main);
+    for (const event of [{ before: "0".repeat(40), repository }, { inputs: {}, repository }]) expect(await defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, event) })).toBe(main);
+    git(root, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+    expect(await defaultBase(callOf(root), { GITHUB_EVENT_PATH: eventFile(root, { inputs: {}, repository }) })).toBe("HEAD^1");
+  });
+
+  it("gives the first parent for an event with no commit, and the variable of the shared CI before each event", async () => {
     const { root } = pullCheckout();
     const env = { GITHUB_EVENT_PATH: eventFile(root, { before: "0".repeat(40) }) };
     expect(await defaultBase(callOf(root), env)).toBe("HEAD^1");
@@ -88,6 +104,22 @@ describe("the script lint of this repository", () => {
     expect(passed.stderr).toContain("1 functions in 1 changed files");
     repos.commit(root, { "src/c.ts": flat("c", 16) });
     expect(run(root, { before: base }).status).toBe(1);
+  }, 30_000);
+
+  it("reads each commit of a push in a checkout that has only the commit before the push and the last two", () => {
+    const root = repos.with({ "src/a.ts": flat("a", 2) });
+    const before = git(root, "rev-parse", "HEAD");
+    for (const [name, count] of [["b", 16], ["c", 1], ["d", 1], ["e", 1]] as const) repos.commit(root, { [`src/${name}.ts`]: flat(name, count) });
+    const shallow = repos.empty();
+    git(shallow, "fetch", "-q", "--depth=2", `file://${root}`, "HEAD");
+    git(shallow, "checkout", "-q", "FETCH_HEAD");
+    expect(run(shallow, { before }).stdout).toContain("fetch-depth 0");
+    git(root, "config", "uploadpack.allowAnySHA1InWant", "true");
+    git(shallow, "fetch", "-q", "--depth=1", `file://${root}`, before);
+    const failed = run(shallow, { before });
+    expect([failed.status, failed.stderr]).toEqual([1, expect.stringContaining("4 functions in 4 changed files")]);
+    // A pull request with no merge base still has no read: main can have changes of its own
+    expect(run(shallow, { pull_request: { base: { sha: before }, head: { sha: "a".repeat(40) } } }).stdout).toContain("merge-base failed");
   }, 30_000);
 
   it("gives 2 for a base option with no value", () => {

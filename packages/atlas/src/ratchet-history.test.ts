@@ -132,7 +132,7 @@ describe("the telemetry of a replay", () => {
 });
 
 describe("the measured record", () => {
-  const record = JSON.parse(readFileSync(join(import.meta.dirname, "../../../labels/ratchet-history-1.json"), "utf8")) as RatchetHistory;
+  const record = JSON.parse(readFileSync(join(import.meta.dirname, "../../../labels/ratchet-history-2.json"), "utf8")) as RatchetHistory;
 
   it("is a measure of the rules and the limits of the ratchet of today, with enough changes", () => {
     expect([record.ratchet, record.limits]).toEqual([RATCHET_VERSION, RATCHET_LIMITS]);

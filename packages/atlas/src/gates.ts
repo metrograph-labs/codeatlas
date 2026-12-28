@@ -51,17 +51,22 @@ const Scalar = z.union([z.string(), z.number(), z.boolean()]).nullable();
 /** The part of a workflow that tells which gates it runs. The other fields stay unread. */
 const Workflow = z.object({
   on: z.unknown(),
-  jobs: z.record(z.string(), z.object({ steps: z.array(z.object({ uses: z.string().optional(), with: z.record(z.string(), Scalar).nullish() })).nullish() })).nullish(),
+  jobs: z
+    .record(z.string(), z.object({ "continue-on-error": Scalar.optional(), steps: z.array(z.object({ uses: z.string().optional(), "continue-on-error": Scalar.optional(), with: z.record(z.string(), Scalar).nullish() })).nullish() }))
+    .nullish(),
 });
 
 const USES = /^(?:metrograph-labs\/codeatlas\/|\.\/)\.github\/actions\/(ratchet|findings)(?:@(\S+))?$/;
 
 /** This function tells if the workflow starts for a pull request. The value `on` is a name, a list of names or an object. */
-function onPullRequest(on: unknown): boolean {
+export function onPullRequest(on: unknown): boolean {
   if (typeof on === "string") return on === "pull_request";
   if (Array.isArray(on)) return on.includes("pull_request");
   return typeof on === "object" && on !== null && "pull_request" in on;
 }
+
+/** This function tells if a job or a step passes after its own fail. An expression is not known, so it counts too. */
+export const passesOnFail = (value: unknown): boolean => value !== undefined && value !== null && value !== false;
 
 /** The rule of each gate that tells if a step enforces it. An input that is an expression is not known, so it does not count. */
 const ENFORCED: Readonly<Record<AtlasGate, (inputs: Readonly<Record<string, unknown>>, on: unknown) => boolean>> = {
@@ -76,12 +81,12 @@ const ENFORCED: Readonly<Record<AtlasGate, (inputs: Readonly<Record<string, unkn
  */
 export function gateStepsOf(path: string, text: string, local = false): GateStep[] {
   const workflow = Workflow.parse(parseYaml(text));
-  return Object.entries(workflow.jobs ?? {}).flatMap(([job, { steps }]) =>
+  return Object.entries(workflow.jobs ?? {}).flatMap(([job, { steps, "continue-on-error": soft }]) =>
     (steps ?? []).flatMap((step): GateStep[] => {
       const match = USES.exec(step.uses ?? "");
       if (match === null || (step.uses?.startsWith("./") === true && !local)) return [];
       const gate = match[1] as AtlasGate;
-      return [{ path, job, gate, ref: match[2] ?? "", enforced: ENFORCED[gate](step.with ?? {}, workflow.on) }];
+      return [{ path, job, gate, ref: match[2] ?? "", enforced: ENFORCED[gate](step.with ?? {}, workflow.on) && (gate === "findings" || !(passesOnFail(soft) || passesOnFail(step["continue-on-error"]))) }];
     }),
   );
 }

@@ -21,8 +21,10 @@ import { findingsOfRepo, ISSUES_READ_LIMIT, type FindingPlace, type IssueStep } 
 import { fanOutPlan } from "./fan-out.ts";
 import { changeContext, CONTEXT_BUDGET, type ChangeContext } from "./change-context.ts";
 import { ATLAS_GATES, gateUse, type GateReport } from "./gates.ts";
+import { graphqlOf } from "./pulls.ts";
 import { ratchet, RATCHET_DIMENSIONS, type RatchetReport } from "./ratchet.ts";
 import { HISTORY_RULES, ratchetHistory, type RatchetHistory } from "./ratchet-history.ts";
+import { RATCHET_STATES, ratchetUse, type RatchetUseReport } from "./ratchet-use.ts";
 import { rescanRepo, type RescanResult } from "./rescan.ts";
 import type { Catalog } from "./store.ts";
 import { tenetExport, type TenetExport } from "./tenets.ts";
@@ -39,7 +41,7 @@ export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.free
 /** The effects of `atlas.issuePlan`: it reads the catalog or a checkout, and the issues of GitHub. It changes nothing. */
 export const ISSUE_PLAN_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
-/** The effects of `atlas.apiKinds` and `atlas.apiNames`: they read files of public repositories on GitHub. */
+/** The effects of `atlas.apiKinds`, `atlas.apiNames` and `atlas.ratchetUse`: they read files of public repositories on GitHub. */
 export const NETWORK_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The effects of `atlas.categoryCheck`: it calculates from its input only. */
@@ -546,6 +548,23 @@ const RatchetHistoryOutput: z.ZodType<RatchetHistory> = z.object({
   noRead: z.array(z.object({ repo: z.string(), commit: z.string(), cause: z.string() })),
 });
 
+const RatchetUseOutput: z.ZodType<RatchetUseReport> = z.object({
+  repositories: z.number().describe("The public repositories that are not archived and that got a read"),
+  gated: z.number().describe("The repositories with a package whose default branch has a required check"),
+  requiring: z.number().describe("The repositories of gated that run the ratchet in a required check"),
+  users: z.array(
+    z.object({
+      owner: z.string(),
+      repo: z.string(),
+      packages: z.number(),
+      required: z.array(z.string()).describe("The names of the required checks"),
+      state: z.enum(RATCHET_STATES).describe("required: a required check fails with the ratchet. enforced: a job fails, but no required check needs it. shown: it cannot fail its job"),
+      jobs: z.array(z.object({ path: z.string(), job: z.string(), state: z.enum(["required", "enforced", "shown"]), check: z.string().nullable() })),
+    }),
+  ),
+  unread: z.array(z.object({ name: z.string(), cause: z.string() })),
+});
+
 /** The options of `atlasTools`. */
 export interface AtlasToolsOptions {
   /** A catalog that the tools can write. With it, the package has `atlas.rescan`. */
@@ -692,6 +711,13 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(RatchetHistoryOutput)
       .meta(meta("Replay the ratchet on the last changes of local checkouts: the share that each rule and each limit refuses", CHECKOUT_READ_EFFECTS))
       .handler(async (input) => ratchetHistory({ roots: input.paths, head: input.head, changes: input.changes }))
+      .build(),
+    createProcedure()
+      .path(["atlas", "ratchetUse"])
+      .input(z.object({}))
+      .output(RatchetUseOutput)
+      .meta(meta("Give the public repositories that cannot merge past the ratchet, from their rulesets and workflows, and the ones that can", NETWORK_READ_EFFECTS))
+      .handler(async () => (await ratchetUse(undefined, options.github === undefined ? undefined : graphqlOf(options.github))).report)
       .build(),
     createProcedure()
       .path(["atlas", "importers"])

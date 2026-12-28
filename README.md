@@ -45,6 +45,7 @@ node packages/atlas/src/cli.ts outside-use --repos-dir <folder> --out outside-us
 node packages/atlas/src/cli.ts issues (--db catalog.sqlite | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
 node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts ratchet-history --root <folder>[,<folder> ...] [--changes 40] [--out history.json] [--markdown history.md]
+node packages/atlas/src/cli.ts ratchet-use [--out use.json] [--markdown use.md] [--patches <folder> --commit <40 hex digits>]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
@@ -136,17 +137,32 @@ The command `ratchet` compares the functions of a change with the merge base. It
 
 A hotspot is a function whose cognitive complexity times its commits of the last 90 days is over 60, with no test that reaches it. The number 60 is the limit of the complexity (15) times 4 commits. With no coverage report, the rule does not run, and the summary tells it.
 
-A function that is over a limit already does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name.
+A function that is over a limit already does not fail. A change of it must not make the total worse. Tests and generated code do not count. A function that moves keeps its history. The ratchet finds it by its code, and then by its name. A function with no name, for example a callback, has only its code.
+
+Some files need a rule of their own, so that no function goes past the ratchet:
+
+- A file that did not parse before the change has no earlier functions. Each function of it is new.
+- A hand-written TypeScript file in a folder with a name like `build` or `coverage` counts.
+- A changed file over 10 MB that does not tell that it is generated gives no read. The check then fails.
 
 An unchanged file has the same excess before and after. Thus the check reads only the changed files, and it needs no stored baseline.
 
-To keep a function over a limit, write it with its reason in the root `package.json`. The ratchet then does not count this function:
+To keep a function over a limit, write it with its reason in the root `package.json`. The ratchet then does not count this function. An exception gives no room to other functions: a function that loses its exception, or goes away, does not make the total better.
 
 ```json
 { "ratchet": { "allow": [{ "function": "src/table.ts#rowOf", "reason": "One case for each kind of row" }] } }
 ```
 
-With no option `--base`, the ratchet finds the commit before the change. In CI, this is the first parent of a push or of the merge commit of a pull request. On a computer, it is the main branch of `origin`.
+With no option `--base`, the ratchet finds the commit before the change:
+
+| Run | Commit |
+| --- | --- |
+| A pull request | The first parent of its merge commit |
+| A push or a merge queue | The commit before all commits of the push or of the group |
+| A new branch, or a run that a person starts | The default branch |
+| A computer | The main branch of `origin` |
+
+The checkout of a push needs the full history (`fetch-depth: 0`). With no commit before the push, the check fails.
 
 The script `lint` of this repository starts the ratchet. The shared CI has a step for that script, so a broken rule fails the check `CI OK`. The ruleset of `main` needs that check. The workflow `ratchet.yml` adds the summary table, and it can add the rule of the hotspots.
 
@@ -156,16 +172,29 @@ The exit code is 1 for a broken rule, and 2 when git or the parser gives no read
 
 The command `ratchet-history` starts the ratchet again on the last changes of the main branch of local clones. It changes no clone. It gives the share of the changes that each rule and each limit refuses. Thus a repository knows the cost of the ratchet before it starts the ratchet in its CI. A change counts only when it changes a source file that the ratchet reads.
 
-On 2026-12-24, the replay read the last 40 changes of 8 public repositories. The record is `labels/ratchet-history-1.json`.
+On 2026-12-28, the replay read the last 40 changes of 8 public repositories. The record is `labels/ratchet-history-2.json`. The rules of `ratchet/3` and `ratchet/4` refuse the same 49 of 99 changes of the first record, `labels/ratchet-history-1.json`.
 
-| Rule | Refused changes of 99 | Refused by this rule only |
+| Rule | Refused changes of 102 | Refused by this rule only |
 | --- | --- | --- |
-| A new function over a limit | 35 | 1 |
-| An earlier function that goes over a limit | 19 | 0 |
-| A rise of the total excess | 48 | 9 |
-| One rule or more | 49: 49.5 % [39.9 %, 59.2 %] | |
+| A new function over a limit | 36 | 1 |
+| An earlier function that goes over a limit | 20 | 0 |
+| A rise of the total excess | 54 | 12 |
+| One rule or more | 55: 53.9 % [44.3 %, 63.3 %] | |
 
 These repositories did not have the ratchet. Thus half of their changes to source files break a rule. A repository starts with `mode: warn`, and it changes to `mode: fail` when its own replay is low.
+
+### The ratchet in the checks of the ruleset
+
+A ratchet that no check of the ruleset needs stops no change. The command `ratchet-use` reads the rulesets and the workflows of each public repository that is not archived. A gated package is a package whose default branch has a ruleset with a check. The command gives one state to each repository with a gated package:
+
+| State | Meaning |
+| --- | --- |
+| `required` | A check of the ruleset fails with the ratchet |
+| `enforced` | A job of pull requests fails, but no check of the ruleset needs that job |
+| `shown` | The ratchet runs, but it cannot fail its job |
+| `none` | No job runs the ratchet |
+
+On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`.
 
 ## Tools for agents
 
@@ -190,6 +219,7 @@ An agent can ask the catalog in place of reading the code again. The tools chang
 | `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
 | `atlas.changeContext` | The callers and the callees of each changed function in a local checkout, as text for a review. It does not read the catalog. |
 | `atlas.ratchetHistory` | The replay of the ratchet on the last changes of local checkouts, with the share of each rule and each limit. |
+| `atlas.ratchetUse` | The repositories that cannot merge past the ratchet, from their rulesets and workflows. It reads GitHub, not the catalog. |
 | `atlas.gates` | The repositories that run the ratchet or the findings in their CI, and the repositories with a package and no gate. |
 | `atlas.tenets` | The tenet checks: the units that pass and the units that apply, of each repository. |
 | `atlas.rescan` | A new scan of one repository of the catalog from a local clone. Only new blobs are parsed. |

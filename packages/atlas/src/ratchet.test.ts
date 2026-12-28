@@ -200,8 +200,8 @@ describe("ratchet", () => {
     const report = await ratchet({ ...broken });
     expect([report.verdict, report.unread.map((row) => [row.path, row.side])]).toEqual(["no-read", [["src/a.ts", "after"]]]);
     expect(ratchetAnnotations(report)[0]).toMatch(/^::error file=src\/a\.ts::/);
-    const mended = change({ "src/a.ts": "export function a( {" }, { "src/a.ts": flat("a", 20) });
-    expect(await ratchet({ ...mended })).toMatchObject({ verdict: "pass", unread: [{ side: "before" }] });
+    const mended = change({ "src/a.ts": "export function a( {" }, { "src/a.ts": flat("a", 15) });
+    expect(await ratchet({ ...mended })).toMatchObject({ verdict: "pass", functions: 1, unread: [{ side: "before" }] });
   });
 
   it("refuses a base that git does not know, and an option in the place of a base", async () => {
@@ -249,6 +249,8 @@ describe("the telemetry of a check", () => {
         ["codeatlas.ratchet", "fail", 1, SpanStatusCode.UNSET],
         ["codeatlas.ratchet", "error", undefined, SpanStatusCode.ERROR],
       ]);
+      // Each verdict that is not a pass has a log record
+      expect((await capture.logRecords()).map((log) => [log.severityText, log.attributes["codeatlas.ratchet.verdict"], log.attributes["codeatlas.ratchet.added"]])).toEqual([["WARN", "fail", 1]]);
       const points = await capture.metricPoints();
       for (const name of [RATCHET_CHECKS_METRIC, RATCHET_DURATION_METRIC]) {
         expect(new Set(points.filter((p) => p.name === name).map((p) => p.attributes["codeatlas.ratchet.verdict"]))).toEqual(new Set(["fail", "error"]));

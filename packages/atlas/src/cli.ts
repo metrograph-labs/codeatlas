@@ -25,6 +25,7 @@
  * - `codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]`
  * - `codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
  * - `codeatlas ratchet-history --root <folder>[,<folder> ...] [--head <ref>] [--changes 40] [--out history.json] [--markdown history.md]`
+ * - `codeatlas ratchet-use [--out use.json] [--markdown use.md] [--patches <folder> --commit <40 hex digits>]`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
  * - `codeatlas tool <name> [<json input>] --db <catalog.sqlite>`
@@ -62,6 +63,7 @@
  * The command ratchet compares the functions of a change with the merge base. Its exit code is 1 for a broken rule, and 2
  * when it has no read. The default base is the commit before the change (`ratchet-base.ts`). With `--warn`, a broken rule gives a warning and the exit code 0.
  * The command ratchet-history starts the ratchet again on the last changes of checkouts. It gives the share of each rule and each limit.
+ * The command ratchet-use reads the rulesets and the workflows of the public repositories. It tells which ones cannot merge past the ratchet.
  * The command issues prints the steps that bring the issues of a repository in step with its findings. Only with
  * `--apply` does it write on GitHub. With `--root`, it scans a checkout and needs no catalog.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
@@ -113,6 +115,7 @@ import { notes, printer } from "./print.ts";
 import { fanOutMarkdown, fanOutPlan, type PaidJudgment } from "./fan-out.ts";
 import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from "./ratchet.ts";
 import { ratchetHistoryCommand } from "./ratchet-history-cli.ts";
+import { ratchetUseCommand } from "./ratchet-use-cli.ts";
 import { scanRepoInto } from "./rescan.ts";
 import { conventionsBreaks, conventionsMarkdown } from "./conventions.ts";
 import { codeIndex, dimensionCatalog, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
@@ -195,6 +198,7 @@ const USAGE = `Usage:
   codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
   codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
   codeatlas ratchet-history --root <folder>[,<folder>...] [--head <ref>] [--changes 40] [--out history.json] [--markdown history.md]
+  codeatlas ratchet-use [--out use.json] [--markdown use.md] [--patches <folder> --commit <40 hex digits>]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
 
@@ -258,6 +262,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["fresh", fresh],
   ["ratchet", ratchetCommand],
   ["ratchet-history", ratchetHistoryCommand],
+  ["ratchet-use", ratchetUseCommand],
   ["issues", issuesCommand],
   ["queries", queries],
   ["mcp", mcpCommand],

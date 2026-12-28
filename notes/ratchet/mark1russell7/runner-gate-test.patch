@@ -1,0 +1,21 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 63f1916..f73b3f1 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -23,6 +23,8 @@ jobs:
+         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
+           persist-credentials: false
++          # The merge base of the ratchet needs the history
++          fetch-depth: 0
+ 
+       - name: Set up pnpm
+         uses: mark1russell7/template/.github/actions/setup-pnpm@8bbc0b200d4b11936f795e6bd9a972eeac422fd2 # main
+@@ -44,3 +46,7 @@ jobs:
+       # Each rule of @mark1russell7/conventions, with the settings in package.json
+       - name: Conventions check
+         run: pnpm check:conventions
++
++      # A new function over a limit fails, and so does a rise of the total excess
++      - name: Ratchet of the functions
++        uses: metrograph-labs/codeatlas/.github/actions/ratchet@f278d1eb2a39ed3fed2afcbe145dad84d7d0eb9e # main

@@ -1,0 +1,35 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -34,12 +34,30 @@
+     permissions:
+       contents: read
+ 
++  # The ratchet of the functions: a new function over a limit fails, and so does a rise of the total excess
++  ratchet:
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    permissions:
++      contents: read
++    steps:
++      # The merge base needs the history
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++          fetch-depth: 0
++      - uses: mark1russell7/template/.github/actions/setup-pnpm@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version: "26"
++      - uses: metrograph-labs/codeatlas/.github/actions/ratchet@f278d1eb2a39ed3fed2afcbe145dad84d7d0eb9e # main
++
+   # The one check of a ruleset of main (CI.md of mark1russell7/template, "The check of the ruleset").
+   # It passes only when each job of needs passed, or was skipped by its own if and ALLOW_SKIP names it.
+   ci-ok:
+     name: CI OK
+     if: ${{ !cancelled() }}
+-    needs: [ci, site]
++    needs: [ci, site, ratchet]
+     runs-on: ubuntu-latest
+     timeout-minutes: 10
+     permissions: {}
