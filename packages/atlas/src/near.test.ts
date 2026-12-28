@@ -1,5 +1,5 @@
 import { parseSync } from "@swc/core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
 import { cloneHashes, statementHashes, type StatementHash } from "./hashes.ts";
@@ -49,8 +49,8 @@ describe("statementHashes", () => {
 const lists = fc.array(fc.array(fc.integer({ min: 0, max: 9 }).map((n) => ({ hash: `h${n}`, nodes: 1 + ((n * 7) % 11) })), { minLength: 1, maxLength: 9 }), { maxLength: 14 });
 
 describe("likenessOf", () => {
-  it("is symmetric, between 0 and 1, and 1 only for one list", () => {
-    fc.assert(
+  it("is symmetric, between 0 and 1, and 1 only for one list", async () => {
+    await fc.assert(
       fc.property(lists, (all) => {
         for (const a of all) {
           for (const b of all) {
@@ -75,8 +75,8 @@ describe("likenessOf", () => {
 });
 
 describe("nearPairs", () => {
-  it("gives the same pairs as a comparison of each pair", () => {
-    fc.assert(
+  it("gives the same pairs as a comparison of each pair", async () => {
+    await fc.assert(
       fc.property(lists, fc.constantFrom(0.3, 0.5, 0.7, 0.9, 1), (all, min) => {
         const each = all.flatMap((a, first) => all.slice(first + 1).map((b, i) => ({ first, second: first + 1 + i, ...likenessOf(a, b) }))).filter((p) => p.likeness >= min);
         expect(nearPairs(all, min)).toEqual(each);
