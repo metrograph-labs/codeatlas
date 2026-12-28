@@ -302,6 +302,15 @@ The command `codeatlas pulls` reads the open pull requests of each repository fr
 - A snapshot with a `pull_run` row and no `open_pull` row has no open pull request.
 - A reply with an error, or with fewer pull requests than its total count, is a failed read.
 
+### `gate_run` and `gate_step`
+
+The scan reads the workflows of each repository, and it keeps each step that runs an action of this repository (`gates.ts`).
+
+- The table `gate_run` has one row for each snapshot with a read. Its error names the workflows that did not parse.
+- The table `gate_step` has the workflow, the job, the action (`ratchet` or `findings`) and the pinned commit of each step.
+- The mark `enforced` is 1 for a ratchet of pull requests with the mode `fail`, and for the findings with `apply: "true"`. An input that is an expression is not known, so it does not count.
+- The query `gateUse` gives the repositories that run each gate, and the repositories with a package and no gate. The command `codeatlas drift` writes it after the drift, and the tool `atlas.gates` gives it.
+
 ### `read_miss`
 
 The table `read_miss` has each failed read of a snapshot: the subject and the cause. The subject is `coverage_run` or `open_pull`.
@@ -422,6 +431,9 @@ No person labels the sample. Thus the reference of Layer 2 comes from facts and 
 - A rater does not vote on its own figure (`precisionOfRater`). Its reference has the facts and the agreement of the other raters only.
 - That reference drops each item on which the other raters differ. Those items are the difficult ones, so the figure is still too high.
 - The command `codeatlas categories` gives the same table for a file whose lines have the two labels.
+- The command `codeatlas category-check` draws the same number of functions of each category of a labeler. It then gives the figures from the second labels.
+- The recall of such a draw has the weight of each category (`recallOf`). A category with fewer than 10 checked items has no read.
+- A check names the source of each second label. A label of a person replaces it.
 - Each precision has the words "against the 3-rater majority, provisional" and a Wilson 95 % interval.
 - The file also gives the share of the hits and misses that a fact settles, and the share that the raters settle.
 - A move of code that a label proposes is a pull request to its home, and the owner of the home reviews it.

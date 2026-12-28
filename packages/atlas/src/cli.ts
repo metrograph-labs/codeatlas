@@ -10,18 +10,22 @@
  * - `codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>`
  * - `codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]`
  * - `codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]`
+ * - `codeatlas category-check --labels <labels.jsonl> (--db <catalog.sqlite> --out <check.json> | --check <check.json>)`
  * - `codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>`
  * - `codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>`
  * - `codeatlas previous-trend (--owner <owners> | --owners) --repo <name> --out <trend.json> [--workflow pages.yml]`
  * - `codeatlas drift --db <catalog.sqlite> [--out drift.json] [--markdown drift.md] [--gate]`
  * - `codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]`
  * - `codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]`
+ * - `codeatlas outside-use [--out outside-use.json] [--markdown outside-use.md] [--repos-dir <folder>] [<name>=<path> ...]`
  * - `codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]`
  * - `codeatlas pulls --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]`
  * - `codeatlas clone (--owner <owners> | --owners) --into <folder>`
  * - `codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]`
  * - `codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]`
+ * - `codeatlas ratchet-history --root <folder>[,<folder> ...] [--head <ref>] [--changes 40] [--out history.json] [--markdown history.md]`
+ * - `codeatlas ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>]`
  * - `codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)`
  * - `codeatlas mcp --db <catalog.sqlite>`
  * - `codeatlas tool <name> [<json input>] --db <catalog.sqlite>`
@@ -37,6 +41,8 @@
  *
  * The command sample draws the seeded sample of functions of `SAMPLE_PLAN` from a catalog, for the labels of Layer 2.
  * The command agreement compares two drafts of labels of the sample, and writes the kappa, the confusion and the audit.
+ * The command category-check draws the same number of functions of each category. From the second labels, it gives the
+ * precision and the recall of each category. It is the face of two procedures.
  * The command categories reads a file whose lines have two labels, and writes the precision and the recall of each category.
  * The command verdict compares the answers of the person with the audit, and writes the verdict and the labels of the truth.
  *
@@ -48,12 +54,16 @@
  * The command queries writes the answers of the query set of a catalog as JSON, for the site.
  * The command coverage reads the coverage artifacts of the CI of each repository into the catalog, and writes the report.
  * The command api-kinds counts the public API of each home package by kind, with the share that a procedure reaches.
+ * The command outside-use counts the outside services that the code calls and the programs that it starts, with the share
+ * that a procedure reaches. The list of repositories must have the checkout of the procedures.
  * The command size counts the repositories of the owners and the bytes of their languages, from the GitHub API.
  * The command pulls reads the open pull requests of each repository into the catalog. The command tenets writes the
  * tenet checks: the units that pass and the units that apply, of each check and each repository.
  * The command drift writes the drift of each repository from the template, and the share of the current repositories.
  * The command ratchet compares the functions of a change with the merge base. Its exit code is 1 for a broken rule, and 2
  * when it has no read. The default base is the commit before the change (`ratchet-base.ts`). With `--warn`, a broken rule gives a warning and the exit code 0.
+ * The command ratchet-history starts the ratchet again on the last changes of checkouts. It gives the share of each rule and each limit.
+ * The command ratchet-use reads the rulesets and the workflows of the public repositories. It tells which ones cannot merge past the ratchet.
  * The command issues prints the steps that bring the issues of a repository in step with its findings. Only with
  * `--apply` does it write on GitHub. With `--root`, it scans a checkout and needs no catalog.
  * The command mcp serves the tools of agents over a catalog as MCP tools. The command tool calls one of them.
@@ -81,15 +91,18 @@ import {
 import { queryOf } from "./query.ts";
 import { agreementOf, type AgreementFile, type DraftLabel } from "./agreement.ts";
 import { verdictOf, type PersonAnswer } from "./verdict.ts";
+import { categoryCheckCommand } from "./category-check-cli.ts";
 import { categoriesOf, categoryTable, homeFacts, precisionOf, precisionOfRater, raterOfText, referenceMarkdown, referenceOf, type Rater } from "./reference.ts";
 import { populationOf, sampleFile, SAMPLE_PLAN, type SampleFile } from "./sample.ts";
 import { Catalog, readOnlyCatalog } from "./store.ts";
 import { addPoint, filterTrend, trendPoint } from "./trend.ts";
 import { querySet } from "./query-set.ts";
 import { factsMarkdown, factsSummary, gateVerdict, type GateVerdict } from "./summary.ts";
-import { clonePublic, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type OwnedRepo } from "./clone.ts";
+import { clonePublic, cloneStop, isSafeName, ownedRepos, ownerMap, ownersOption, repoNames, type CloneResult, type OwnedRepo } from "./clone.ts";
 import { apiKinds, apiKindsMarkdown, ghFiles, type ApiKindsReport } from "./api-kinds.ts";
 import { gh } from "./gh.ts";
+import { gatesMarkdown, gateUse } from "./gates.ts";
+import { outsideMarkdown, outsideUse, type OutsideReport } from "./outside-use.ts";
 import { corpusSizeMarkdown, readCorpusSize, type CorpusSize } from "./size.ts";
 import { DEFAULT_IO, FIRST_DEPLOY_EXIT, previousTrend } from "./previous-trend.ts";
 import { changedRepos, DELAY_DAYS, delayStats, freshMarkdown, FRESHNESS_HOURS, indexedHeads, remoteHeads, staleRepos, type FreshReport } from "./fresh.ts";
@@ -101,6 +114,8 @@ import { issuesCommand } from "./issues-cli.ts";
 import { notes, printer } from "./print.ts";
 import { fanOutMarkdown, fanOutPlan, type PaidJudgment } from "./fan-out.ts";
 import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from "./ratchet.ts";
+import { ratchetHistoryCommand } from "./ratchet-history-cli.ts";
+import { ratchetUseCommand } from "./ratchet-use-cli.ts";
 import { scanRepoInto } from "./rescan.ts";
 import { conventionsBreaks, conventionsMarkdown } from "./conventions.ts";
 import { codeIndex, dimensionCatalog, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
@@ -159,6 +174,8 @@ const USAGE = `Usage:
   codeatlas sample --db <catalog.sqlite> --out <sample.json>
   codeatlas agreement --sample <sample.json> --a <a.jsonl> --b <b.jsonl> --out <agreement.json>
   codeatlas categories --labels <labels.jsonl> --given <field> --truth <field> [--markdown <categories.md>]
+  codeatlas category-check --labels <labels.jsonl> --db <catalog.sqlite> --out <check.json> [--seed <seed>] [--size 12]
+  codeatlas category-check --labels <labels.jsonl> --check <check.json> [--out <result.json>] [--markdown <result.md>]
   codeatlas verdict --sample <sample.json> --a <a.jsonl> --agreement <agreement.json> --answers <answers.jsonl> --out <verdict.json>
   codeatlas reference --sample <sample.json> --rater <name>=<labels.jsonl> ... [--labeler <name>=<labels.jsonl> ...] [--person <name>=<answers.jsonl>] [--db <catalog.sqlite>] --out <reference.json> [--markdown <reference.md>]
   codeatlas trend --db <catalog.sqlite> [--previous <trend.json>] [--owner <owners> | --owners] --out <trend.json>
@@ -173,17 +190,20 @@ const USAGE = `Usage:
   codeatlas fan-out --db <catalog.sqlite> --prompt <version> --model <id> --budget <tokens> [--judged <a.jsonl,b.jsonl>] [--out plan.json] [--markdown plan.md]
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
+  codeatlas outside-use [--out outside-use.json] [--markdown outside-use.md] [--repos-dir <folder>] [<name>=<path> ...]
   codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]
   codeatlas pulls --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas tenets --db <catalog.sqlite> [--out tenets.json] [--markdown tenets.md]
   codeatlas clone (--owner <owners> | --owners) --into <folder> [--only <names.txt>]
   codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
   codeatlas ratchet [--base <ref>] [--head <ref>] [--root <folder>] [--coverage <folder>] [--out ratchet.json] [--markdown ratchet.md] [--warn]
+  codeatlas ratchet-history --root <folder>[,<folder>...] [--head <ref>] [--changes 40] [--out history.json] [--markdown history.md]
+  codeatlas ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>]
   codeatlas prune --db <catalog.sqlite> (--owner <owners> | --owners)
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
 
   <owners> is one login, or a list of logins with commas. --owners gives each owner of the atlas.
-  codeatlas mcp --db <catalog.sqlite> [--write]
+  codeatlas mcp --db <catalog.sqlite> [--write] [--write-issues]
   codeatlas tool <name> [<json input>] --db <catalog.sqlite>`;
 
 /**
@@ -224,6 +244,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["verdict", verdict],
   ["reference", reference],
   ["categories", categories],
+  ["category-check", categoryCheckCommand],
   ["trend", trend],
   ["drift", drift],
   ["breaks", breaks],
@@ -233,42 +254,51 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["prune", prune],
   ["size", size],
   ["api-kinds", apiKindsCommand],
+  ["outside-use", outsideUseCommand],
   ["planned", planned],
   ["formulas", formulas],
   ["fan-out", fanOut],
   ["dimensions", dimensions],
   ["fresh", fresh],
   ["ratchet", ratchetCommand],
+  ["ratchet-history", ratchetHistoryCommand],
+  ["ratchet-use", ratchetUseCommand],
   ["issues", issuesCommand],
   ["queries", queries],
   ["mcp", mcpCommand],
   ["tool", toolCommand],
+  ["clone", cloneCommand],
 ]);
+
+/** This function clones the public repositories of the owners. A run that cannot scan them ends with 1 and the reason. */
+async function cloneCommand(rest: readonly string[]): Promise<number> {
+  const owners = ownersOrExit(rest);
+  if (typeof owners === "number") return owners;
+  const into = rest.includes("--into") ? rest[rest.indexOf("--into") + 1] : undefined;
+  if (into === undefined) {
+    notes.line(USAGE);
+    return 2;
+  }
+  // With --only, the clone takes the repositories of that file, one name on each line, and the template
+  const onlyFile = rest.includes("--only") ? rest[rest.indexOf("--only") + 1] : undefined;
+  const only = onlyFile === undefined ? undefined : new Set([TEMPLATE_REPO, ...repoNames(readFileSync(onlyFile, "utf8"))]);
+  let result: CloneResult;
+  try {
+    // The template gets its history, so the drift reads the content of each pin
+    result = await clonePublic(owners, into, notes.line, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only);
+  } catch (error) {
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    return 1;
+  }
+  for (const { name, reason } of result.failed) printer.line(`::warning::${name} did not clone: ${reason}`);
+  const stop = cloneStop(result, [TEMPLATE_REPO]);
+  if (stop === undefined) return 0;
+  printer.line(`::error::${stop}`);
+  return 1;
+}
 
 async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
-  if (command === "clone") {
-    const owners = ownersOrExit(rest);
-    if (typeof owners === "number") return owners;
-    const into = rest.includes("--into") ? rest[rest.indexOf("--into") + 1] : undefined;
-    if (into === undefined) {
-      notes.line(USAGE);
-      return 2;
-    }
-    // With --only, the clone takes the repositories of that file, one name on each line, and the template
-    const onlyFile = rest.includes("--only") ? rest[rest.indexOf("--only") + 1] : undefined;
-    const only = onlyFile === undefined ? undefined : new Set([TEMPLATE_REPO, ...repoNames(readFileSync(onlyFile, "utf8"))]);
-    let failed: string[];
-    try {
-      // The template gets its history, so the drift reads the content of each pin
-      ({ failed } = await clonePublic(owners, into, notes.line, { [TEMPLATE_REPO]: TEMPLATE_CLONE }, only));
-    } catch (error) {
-      printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
-      return 1;
-    }
-    for (const name of failed) printer.line(`::warning::${name} did not clone`);
-    return 0;
-  }
   const run = COMMANDS.get(command ?? "");
   if (run !== undefined) return run(rest);
   if (command !== "build") {
@@ -699,8 +729,8 @@ async function queries(argv: readonly string[]): Promise<number> {
   }
 }
 /**
- * This function writes the drift from the template of the catalog `--db` as JSON and as Markdown. With `--gate`, it
- * fails when the p90 of the pin age is over the limit.
+ * This function writes the drift from the template of the catalog `--db` as JSON and as Markdown. The report has the use
+ * of the gates of the atlas too. With `--gate`, it fails when the p90 of the pin age is over the limit.
  */
 async function drift(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -712,12 +742,12 @@ async function drift(argv: readonly string[]): Promise<number> {
   const catalog = readOnlyCatalog(db);
   try {
     const q = queryOf(catalog);
-    const [freshness, stamp, lag, all] = [await pinFreshness(q), await stampFreshness(q), await pinLag(q), await templateDrift(q)];
+    const [freshness, stamp, lag, all, gates] = [await pinFreshness(q), await stampFreshness(q), await pinLag(q), await templateDrift(q), await gateUse(q)];
     const age = await pinAge(q, { at: new Date().toISOString() });
     const out = option("--out");
     const markdown = option("--markdown");
-    if (out !== undefined) writeFileSync(out, `${JSON.stringify({ age, pins: freshness, stamp, lag, drift: all })}\n`);
-    if (markdown !== undefined) writeFileSync(markdown, driftMarkdown(freshness, stamp, lag, age));
+    if (out !== undefined) writeFileSync(out, `${JSON.stringify({ age, pins: freshness, stamp, lag, drift: all, gates })}\n`);
+    if (markdown !== undefined) writeFileSync(markdown, `${driftMarkdown(freshness, stamp, lag, age)}\n${gatesMarkdown(gates)}`);
     const line = (current: number, behind: number): string => `${current} of ${current + behind}`;
     const median = lag.median === null ? "not known" : `${lag.median.behind} commits, ${lag.median.days} days`;
     const days = (value: number | null): string => (value === null ? "not known" : `${value} days`);
@@ -991,6 +1021,31 @@ async function apiKindsCommand(argv: readonly string[]): Promise<number> {
   const functions = result.totals.function;
   notes.line(`api-kinds: ${result.packages.length} of ${result.homes} home packages, ${functions?.names ?? 0} functions, ${functions?.reached ?? 0} with a procedure, ${result.noRead.length} not read`);
   return result.packages.length === 0 ? 1 : 0;
+}
+
+/**
+ * This function counts the outside services and the programs of the checkouts. A file that did not read gets a warning,
+ * and the report names it. The command fails with no report when it has no checkout of the procedures.
+ */
+function outsideUseCommand(argv: readonly string[]): number {
+  const args = parseBuildArgs(argv, subfolders, "outside-use.json");
+  if ("error" in args) {
+    notes.line(args.error);
+    return 2;
+  }
+  let result: OutsideReport;
+  try {
+    result = outsideUse(args.repos, new Date().toISOString());
+  } catch (error) {
+    printer.line(`::error::${String(error instanceof Error ? error.message : error).split("\n")[0]}`);
+    return 1;
+  }
+  for (const row of result.noRead) printer.line(`::warning::${row.repo} ${row.path} did not read: ${row.reason}`);
+  writeFileSync(args.out, `${JSON.stringify(result)}\n`);
+  if (args.markdown !== undefined) writeFileSync(args.markdown, outsideMarkdown(result));
+  const { services, programs } = result;
+  notes.line(`outside-use: ${services.count} services, ${services.reached} with a procedure, ${programs.count} programs, ${programs.reached} with a procedure, ${result.noRead.length} not read`);
+  return 0;
 }
 
 /** This function checks the ratchet of a change. A no read is not a pass, also with `--warn`. */

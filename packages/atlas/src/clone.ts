@@ -7,8 +7,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { gh } from "./gh.ts";
+import { gitClone, type GitCloneOptions } from "./git-clone.ts";
 import { notes } from "./print.ts";
 import { LOGINS, sharedNames } from "./owners.ts";
+import { CallError } from "./tries.ts";
 
 /** The arguments of `git clone` for a repository with no options: the history with no blobs, for the churn. */
 export const CLONE_ARGS: readonly string[] = ["--filter=blob:none"];
@@ -124,9 +126,32 @@ export function ownerOfCheckout(root: string): string | null {
   return (origin === undefined ? undefined : ownerOfRemote(origin)) ?? null;
 }
 
+/** A repository that did not clone, and the reason of git. */
+export interface FailedClone {
+  readonly name: string;
+  readonly reason: string;
+}
+
+/** The names that a clone gave, and the repositories that did not clone. */
+export interface CloneResult {
+  readonly cloned: readonly string[];
+  readonly failed: readonly FailedClone[];
+}
+
 /**
- * This function clones each public repository of each owner of `owners` into `into/<name>`, and gives the names that
- * did not clone. A repository of `options` gets those arguments of `git clone`. Each other repository gets
+ * This function gives the reason to stop after a clone, or undefined. The scan needs each repository of `needed`, and
+ * it needs one repository or more. A run that goes on with none of them stops later with an error that hides the cause.
+ */
+export function cloneStop({ cloned, failed }: CloneResult, needed: readonly string[]): string | undefined {
+  const lost = failed.find((repo) => needed.includes(repo.name));
+  if (lost !== undefined) return `The scan needs ${lost.name}, and it did not clone: ${lost.reason}`;
+  const first = failed[0];
+  return first !== undefined && cloned.length === 0 ? `None of the ${failed.length} repositories cloned. The first reason: ${first.reason}` : undefined;
+}
+
+/**
+ * This function clones each public repository of each owner of `owners` into `into/<name>`, and gives the repositories
+ * that did not clone. A repository of `options` gets those arguments of `git clone`. Each other repository gets
  * `CLONE_ARGS`. With `only`, the function clones only the repositories of that set.
  */
 export async function clonePublic(
@@ -135,14 +160,15 @@ export async function clonePublic(
   log: (line: string) => void = notes.line,
   options: Readonly<Record<string, readonly string[]>> = {},
   only?: ReadonlySet<string>,
-): Promise<{ cloned: string[]; failed: string[] }> {
-  const all = await ownedRepos(owners);
+  sources: { readonly list?: (owner: string) => readonly string[] | Promise<readonly string[]>; readonly git?: GitCloneOptions } = {},
+): Promise<CloneResult> {
+  const all = await ownedRepos(owners, sources.list);
   const repos = only === undefined ? all : all.filter((repo) => only.has(repo.name));
   const of = owners.join(", ");
   log(only === undefined ? `${repos.length} public repositories of ${of}` : `${repos.length} of ${all.length} public repositories of ${of}`);
   mkdirSync(into, { recursive: true });
   const cloned: string[] = [];
-  const failed: string[] = [];
+  const failed: FailedClone[] = [];
   for (const repo of repos) {
     const target = join(into, repo.name);
     if (existsSync(target)) {
@@ -150,12 +176,12 @@ export async function clonePublic(
       continue;
     }
     try {
-      // "--" ends the options: git reads the URL and the folder only as arguments
-      execFileSync("git", ["clone", "--quiet", ...(options[repo.name] ?? CLONE_ARGS), "--", cloneUrl(repo), target], { stdio: ["ignore", "ignore", "pipe"] });
+      await gitClone(cloneUrl(repo), target, options[repo.name] ?? CLONE_ARGS, { log, ...sources.git });
       cloned.push(repo.name);
-    } catch {
-      failed.push(repo.name);
-      log(`${repo.name} did not clone`);
+    } catch (error) {
+      if (!(error instanceof CallError)) throw error;
+      failed.push({ name: repo.name, reason: error.message });
+      log(`${repo.name} did not clone: ${error.message}`);
     }
   }
   return { cloned, failed };

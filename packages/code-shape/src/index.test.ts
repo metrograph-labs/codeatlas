@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bodyTokens, containsShape, functionsOf, MIN_SHAPE_TOKENS, shapeHash, shapeTokens, TYPESCRIPT_READ } from "./index.ts";
+import { random } from "@mark1russell7/rigor-generators";
+import { bodyTokens, containsShape, containsShapeKey, functionsOf, MIN_SHAPE_TOKENS, shapeHash, shapeKey, shapeTokens, TYPESCRIPT_READ, windowHashes } from "./index.ts";
 
 /** This function gives the shape hash of the one top-level function of a source. */
 function hashOf(source: string, typescript = false): string {
@@ -227,5 +228,69 @@ describe("bodyTokens", () => {
 
   it("gives the tokens as they are when they have no parameters and braces", () => {
     for (const tokens of [["a", "b"], ["(", "$id"], ["(", ")", "$id"], ["(", ")", "{", "$id"], []]) expect(bodyTokens(tokens)).toEqual(tokens);
+  });
+});
+
+describe("shapeKey, windowHashes and containsShapeKey", () => {
+  const body = shapeTokens(`return typeof value === "object" && value !== null && !Array.isArray(value);`);
+  const copy = shapeTokens(`function recordOf(input, key) { const ok = typeof input === "object" && input !== null && !Array.isArray(input); return ok ? input[key] : undefined; }`);
+
+  it("gives the count of the tokens and one hash for one shape", () => {
+    expect(shapeKey(body)).toEqual({ length: body.length, hash: shapeKey([...body]).hash });
+    expect(shapeKey(body).hash).not.toBe(shapeKey(body.slice(1)).hash);
+    expect(shapeKey(body).hash.length).toBeLessThanOrEqual(11);
+  });
+
+  it("gives the same key in each release, because an index keeps the keys", () => {
+    expect(shapeKey(["(", "$id", ")", "{", "return", "$id", "+", "$num", "}"])).toEqual({ length: 9, hash: "17df5g921vz" });
+    expect(shapeKey([])).toEqual({ length: 0, hash: "0" });
+  });
+
+  it("gives the hash of the key for each run, in the order of the start", () => {
+    const hashes = windowHashes(copy, 5);
+    expect(hashes).toHaveLength(copy.length - 4);
+    hashes.forEach((hash, start) => expect(hash).toBe(shapeKey(copy.slice(start, start + 5)).hash));
+  });
+
+  it("gives no hash for a run longer than the haystack or with no tokens", () => {
+    expect(windowHashes(body, body.length + 1)).toEqual([]);
+    expect(windowHashes(body, 0)).toEqual([]);
+    expect(windowHashes(body, 1.5)).toEqual([]);
+    expect(windowHashes([], 1)).toEqual([]);
+  });
+
+  it("finds a body inside a bigger function by its key only", () => {
+    const needle = body.slice(1, -1);
+    expect(needle.length).toBeGreaterThanOrEqual(MIN_SHAPE_TOKENS);
+    expect(containsShapeKey(copy, shapeKey(needle))).toBe(true);
+    expect(containsShapeKey(copy, shapeKey(body))).toBe(false);
+  });
+
+  it("finds a run of 300 tokens in a function of 500 tokens", () => {
+    const r = random("code-shape-300");
+    const kinds = ["$id", "(", ")", ".", "if", "return", "+", "===", "$num", ";", "{", "}"];
+    const haystack = Array.from({ length: 500 }, () => kinds[r.int(0, kinds.length - 1)] as string);
+    const needle = haystack.slice(120, 420);
+    expect(containsShapeKey(haystack, shapeKey(needle)), `seed ${r.seed}`).toBe(true);
+    expect(containsShapeKey(haystack.slice(0, 419), shapeKey(needle)), `seed ${r.seed}`).toBe(false);
+  });
+
+  it("gives false for a key under MIN_SHAPE_TOKENS tokens, as containsShape does", () => {
+    const short = body.slice(0, MIN_SHAPE_TOKENS - 1);
+    expect(containsShapeKey(body, shapeKey(short))).toBe(false);
+    expect(containsShape(body, short)).toBe(false);
+  });
+
+  it("agrees with containsShape on seeded token lists", () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const r = random(seed);
+      const kinds = ["$id", "(", ")", "+", ";"].slice(0, r.int(2, 5));
+      for (let run = 0; run < 50; run++) {
+        const haystack = Array.from({ length: r.int(0, 60) }, () => kinds[r.int(0, kinds.length - 1)] as string);
+        const start = r.int(0, Math.max(0, haystack.length - 1));
+        const needle = r.next() < 0.5 ? haystack.slice(start, start + r.int(MIN_SHAPE_TOKENS, 30)) : Array.from({ length: r.int(MIN_SHAPE_TOKENS, 24) }, () => kinds[r.int(0, kinds.length - 1)] as string);
+        expect(containsShapeKey(haystack, shapeKey(needle)), `seed ${seed}, run ${run}`).toBe(containsShape(haystack, needle));
+      }
+    }
   });
 });

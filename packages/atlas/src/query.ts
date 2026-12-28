@@ -129,6 +129,8 @@ export interface CatalogColumns {
   readonly pull_run: { readonly snapshot: "text"; readonly at: "text" };
   readonly open_pull: { readonly snapshot: "text"; readonly number: "integer"; readonly created_at: "text"; readonly draft: "integer" };
   readonly read_miss: { readonly snapshot: "text"; readonly subject: "text"; readonly cause: "text" };
+  readonly gate_run: { readonly snapshot: "text"; readonly error: "text?" };
+  readonly gate_step: { readonly snapshot: "text"; readonly n: "integer"; readonly path: "text"; readonly job: "text"; readonly gate: "text"; readonly ref: "text"; readonly enforced: "integer" };
   readonly label: { readonly subject: "text"; readonly task: "text"; readonly by: "text"; readonly label: "text"; readonly at: "text" };
   readonly current_snapshot: SnapshotColumns;
   readonly current_file: { readonly repo: "text" } & FileColumns;
@@ -303,6 +305,8 @@ export const CATALOG_COLUMNS: CatalogColumns = {
   pull_run: { snapshot: "text", at: "text" },
   open_pull: { snapshot: "text", number: "integer", created_at: "text", draft: "integer" },
   read_miss: { snapshot: "text", subject: "text", cause: "text" },
+  gate_run: { snapshot: "text", error: "text?" },
+  gate_step: { snapshot: "text", n: "integer", path: "text", job: "text", gate: "text", ref: "text", enforced: "integer" },
   label: { subject: "text", task: "text", by: "text", label: "text", at: "text" },
   current_snapshot: SNAPSHOT,
   current_file: { repo: "text", ...FILE },

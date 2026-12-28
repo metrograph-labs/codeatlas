@@ -18,29 +18,33 @@ export const MCP_INSTRUCTIONS: string =
   "Before you write a helper, call atlas.find with its name: it gives the copies of each function and the home of its name. " +
   "atlas.copies gives the copies of one function, atlas.near gives the functions that differ from it by some statements, atlas.homes gives the functions outside their homes, and atlas.importers gives the users of a package. " +
   "atlas.tenets gives the counts of the quality checks of each repository, as the open debt markers and the age of the open pull requests. " +
-  "With --write, atlas.rescan scans one repository again from a local clone after a change, so the answers are current.";
+  "Before you review a diff, call atlas.changeContext with the path of the checkout: it gives the callers and the callees of each changed function. " +
+  "With --write, atlas.rescan scans one repository again from a local clone after a change, so the answers are current. " +
+  "With --write-issues, atlas.issueSync writes the findings of one repository as GitHub issues.";
 
 const flag = (argv: readonly string[], name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 
 /**
  * This function serves the tools over the catalog `--db` as MCP tools on the standard input and output, until the
- * input ends. With `--write`, the host can write the catalog, and it serves `atlas.rescan` too.
+ * input ends. With `--write`, the host can write the catalog, and it serves `atlas.rescan` too. With `--write-issues`,
+ * it serves `atlas.issueSync`, which writes on GitHub.
  */
 export async function mcpCommand(argv: readonly string[]): Promise<number> {
   const db = flag(argv, "--db");
   if (db === undefined) {
-    notes.line("Usage: codeatlas mcp --db <catalog.sqlite> [--write]");
+    notes.line("Usage: codeatlas mcp --db <catalog.sqlite> [--write] [--write-issues]");
     return 2;
   }
   const write = argv.includes("--write");
+  const writeIssues = argv.includes("--write-issues");
   const writable = write ? new Catalog(db) : undefined;
   const catalog = writable?.db ?? readOnlyCatalog(db);
   try {
-    const tools = atlasTools(queryOf(catalog), { writable });
+    const tools = atlasTools(queryOf(catalog), { writable, writeIssues });
     const host = createMcpHost({
       modules: [tools.module],
       surface: { namespaces: ["atlas"] },
-      readOnly: !write,
+      readOnly: !write && !writeIssues,
       name: "codeatlas",
       version: VERSION,
       instructions: MCP_INSTRUCTIONS,

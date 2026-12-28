@@ -1,5 +1,12 @@
 # @mark1russell7/code-shape
 
+## 0.0.4
+
+### Patch Changes
+
+- c853bf9: New entry `@mark1russell7/code-shape/context`: the changed functions of a diff with their callees and callers (`codeContext`), and their text in a budget of tokens (`renderContext`). PATCH: a new feature before 1.0.0.
+- c853bf9: New exports `shapeKey`, `windowHashes` and `containsShapeKey`: a search of a body in a bigger function with a key of approximately 20 bytes, not the tokens of the body. PATCH: a new feature before 1.0.0.
+
 ## 0.0.3
 
 ### Patch Changes

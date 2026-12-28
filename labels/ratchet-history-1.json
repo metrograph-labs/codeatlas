@@ -1,0 +1,605 @@
+{
+ "version": "ratchet-history/1",
+ "ratchet": "ratchet/3",
+ "limits": {
+  "cognitive": 15,
+  "cyclomatic": 20,
+  "depth": 4
+ },
+ "repos": [
+  {
+   "repo": "coeval",
+   "head": "c08e9053c09cbd16877be91cd67a2345566cf385",
+   "changes": 40,
+   "compared": 15,
+   "broken": 10
+  },
+  {
+   "repo": "template",
+   "head": "8bbc0b200d4b11936f795e6bd9a972eeac422fd2",
+   "changes": 40,
+   "compared": 18,
+   "broken": 12
+  },
+  {
+   "repo": "render",
+   "head": "157c57ab5c0c5b88400c808437710a9f9ca01a0b",
+   "changes": 40,
+   "compared": 11,
+   "broken": 4
+  },
+  {
+   "repo": "crawler",
+   "head": "fa52343a3815d0ae096f32372c0755fe09fb2827",
+   "changes": 40,
+   "compared": 7,
+   "broken": 0
+  },
+  {
+   "repo": "splay",
+   "head": "38c53fb18642446a4a624d2cb182206433bbd662",
+   "changes": 40,
+   "compared": 11,
+   "broken": 5
+  },
+  {
+   "repo": "alerts",
+   "head": "b33c3d863fb1c64586bf16f224f73669b68ccc14",
+   "changes": 40,
+   "compared": 9,
+   "broken": 6
+  },
+  {
+   "repo": "visuals",
+   "head": "eea1d095f5e01dfe5c36b549db197e77128fc57e",
+   "changes": 40,
+   "compared": 18,
+   "broken": 8
+  },
+  {
+   "repo": "system-stack",
+   "head": "085b8927dac196a6b74907bceaefa5fe0f29e43c",
+   "changes": 40,
+   "compared": 10,
+   "broken": 4
+  }
+ ],
+ "total": {
+  "broken": 49,
+  "compared": 99,
+  "share": 0.494949494949495,
+  "low": 0.39850799791397756,
+  "high": 0.5917682971574149
+ },
+ "rules": {
+  "added": 35,
+  "crossed": 19,
+  "rise": 48
+ },
+ "only": {
+  "added": 1,
+  "crossed": 0,
+  "rise": 9
+ },
+ "tried": [
+  {
+   "dimension": "cognitive",
+   "limit": 10,
+   "current": false,
+   "broken": 53,
+   "compared": 99,
+   "share": 0.5353535353535354,
+   "low": 0.437630891722979,
+   "high": 0.6304350427772756
+  },
+  {
+   "dimension": "cognitive",
+   "limit": 15,
+   "current": true,
+   "broken": 48,
+   "compared": 99,
+   "share": 0.48484848484848486,
+   "low": 0.3888222679365345,
+   "high": 0.5820066172776421
+  },
+  {
+   "dimension": "cognitive",
+   "limit": 20,
+   "current": false,
+   "broken": 42,
+   "compared": 99,
+   "share": 0.42424242424242425,
+   "low": 0.3315110662094171,
+   "high": 0.5226333598614659
+  },
+  {
+   "dimension": "cognitive",
+   "limit": 25,
+   "current": false,
+   "broken": 36,
+   "compared": 99,
+   "share": 0.36363636363636365,
+   "low": 0.27561895587854657,
+   "high": 0.46184101104904285
+  },
+  {
+   "dimension": "cyclomatic",
+   "limit": 10,
+   "current": false,
+   "broken": 59,
+   "compared": 99,
+   "share": 0.5959595959595959,
+   "low": 0.49746896182579103,
+   "high": 0.6872814318177571
+  },
+  {
+   "dimension": "cyclomatic",
+   "limit": 15,
+   "current": false,
+   "broken": 49,
+   "compared": 99,
+   "share": 0.494949494949495,
+   "low": 0.39850799791397756,
+   "high": 0.5917682971574149
+  },
+  {
+   "dimension": "cyclomatic",
+   "limit": 20,
+   "current": true,
+   "broken": 40,
+   "compared": 99,
+   "share": 0.40404040404040403,
+   "low": 0.31271856818224286,
+   "high": 0.502531038174209
+  },
+  {
+   "dimension": "cyclomatic",
+   "limit": 25,
+   "current": false,
+   "broken": 35,
+   "compared": 99,
+   "share": 0.35353535353535354,
+   "low": 0.26644852931138896,
+   "high": 0.45156402775898485
+  },
+  {
+   "dimension": "depth",
+   "limit": 3,
+   "current": false,
+   "broken": 28,
+   "compared": 99,
+   "share": 0.2828282828282828,
+   "low": 0.20351953248569554,
+   "high": 0.37836115558416894
+  },
+  {
+   "dimension": "depth",
+   "limit": 4,
+   "current": true,
+   "broken": 15,
+   "compared": 99,
+   "share": 0.15151515151515152,
+   "low": 0.09402325244184671,
+   "high": 0.2350411074842148
+  },
+  {
+   "dimension": "depth",
+   "limit": 5,
+   "current": false,
+   "broken": 8,
+   "compared": 99,
+   "share": 0.08080808080808081,
+   "low": 0.0415144025029118,
+   "high": 0.15141808842264048
+  },
+  {
+   "dimension": "depth",
+   "limit": 6,
+   "current": false,
+   "broken": 7,
+   "compared": 99,
+   "share": 0.0707070707070707,
+   "low": 0.034670230283234696,
+   "high": 0.13881485078510197
+  }
+ ],
+ "breaks": [
+  {
+   "repo": "coeval",
+   "commit": "50d9d8a0a3cddddd493babf3d5b046d464a4e192",
+   "rules": [
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "c1a0dd03341f3f2fa4e7e3d75dd92287a8fcda2c",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "7cd163febb9f626819f8581d22019d3006d330a7",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "3d25be5bcc666a7e81f1a397af7c07f4a9d6f0b1",
+   "rules": [
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "8b9d1932e9f65c31d54a915f124ee856967a33b5",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "16d074f6752010101fb5fa8eb02e9e5400bfaad8",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "e9501dd0ea0f17ac68be6812fc1364def2a43f9a",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "b9598dbcf888fb9810af5efc1292195318bf8a53",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "809661686a7e79b4f4e9b2ad39abb15472822eb5",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "coeval",
+   "commit": "321fc587b3c055496d13c1c2f39b0b41553a9eec",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "8bbc0b200d4b11936f795e6bd9a972eeac422fd2",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "f1f25f51d29fafc144be77c6657f7cf864030d8d",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "968901f6dacda61352628954da42c6845fdf17d1",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "97cbba3331e57f19dc5ca8d33b619a2feb953754",
+   "rules": [
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "2da8ef691c0fa50ecab66adef24e2022726b6502",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "3f8041190939589bbdd526c9578d0d8e88668b57",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "c1e330a69296c3b033e1370a79a381c70ba8d541",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "88d867839b2a903ee8c988bdb51044a843fb070b",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "c6ecd3b3f834d2e8f9651d9edbcde2bef78fea61",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "65585918a1ed98de2cc1bcaa236f3e9fb19a7771",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "ab9700eab04c970d6e000c886dbcae19fc89f3ba",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "template",
+   "commit": "59fb190ba2822ea2fd39e4ee9ea8f2de1ab5096c",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "render",
+   "commit": "ac0037fa5ff304b7d1bb30651684e28f851740b1",
+   "rules": [
+    "added"
+   ]
+  },
+  {
+   "repo": "render",
+   "commit": "12ae878942ebc70a04e14810d3d86006fd8bdd40",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "render",
+   "commit": "270f06f7b11faeff6d3394c6a78802d8693903d1",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "render",
+   "commit": "11a13fe62df755e765cf2e96e8420a282d9fdae9",
+   "rules": [
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "splay",
+   "commit": "b2585449a934ef018b8ac5f4c5b54c030d0e48b1",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "splay",
+   "commit": "03a8a6afb3f9b60030ef0b05fe3d35a95fe570ae",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "splay",
+   "commit": "06d269e63d50d36fb60886d23dbfbb6782b0a00c",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "splay",
+   "commit": "02f85d1b16e2819b6546c6fc59fd04e8de962978",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "splay",
+   "commit": "b3edf83d927df6886cb975bce432944c2d499026",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "alerts",
+   "commit": "9a2177948f4610332f934bd6eeb25912190622e2",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "alerts",
+   "commit": "ba655006de26f3dd888770073f7794e8c456e1eb",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "alerts",
+   "commit": "72960279aabfcdce508fa4b31e52bdd3fb1d4fda",
+   "rules": [
+    "rise"
+   ]
+  },
+  {
+   "repo": "alerts",
+   "commit": "0dae24a9a2c622335eebac272ad6e97717dfe84c",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "alerts",
+   "commit": "0a6b60bcd1fb046844e4583dc29a129aaa7292f3",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "alerts",
+   "commit": "c928f12136d2ade8bc51f5cfca39b328a5573cc9",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "visuals",
+   "commit": "5fe70eeea012a324a344afc3e8167e466e8505b0",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "visuals",
+   "commit": "325cf2f9276d6b13e1b6223d548844dea84b7a1d",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "visuals",
+   "commit": "572e3322100e99a2cb7f9651b2093eb30ea97e9a",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "visuals",
+   "commit": "52f7278286b002f243a476befb0bc47d296a9ea4",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "visuals",
+   "commit": "3497c662c779d64daf335cce498aece137841779",
+   "rules": [
+    "added",
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "visuals",
+   "commit": "bd1e85448c05c4ab96a2a4ff2440387db2bd89da",
+   "rules": [
+    "crossed",
+    "rise"
+   ]
+  },
+  {
+   "repo": "visuals",
+   "commit": "7231381ce8c644cc68760d4d33d9ad169fa4afc0",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "visuals",
+   "commit": "d9dde6d207118f40257c243a6c3eb14ffe4776be",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "system-stack",
+   "commit": "4f5a44972a0603185bb46b2116b4525465d7ff23",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "system-stack",
+   "commit": "c6ff0e95f110ce9da36a6916220e3833a5c44797",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "system-stack",
+   "commit": "67cd283dee4a9c9d3ad9adaf673dcc4fe7c3613d",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  },
+  {
+   "repo": "system-stack",
+   "commit": "fd7498a442f8803dea9aa1adf5c0a091b160e4f8",
+   "rules": [
+    "added",
+    "rise"
+   ]
+  }
+ ],
+ "noRead": []
+}

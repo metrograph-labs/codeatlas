@@ -105,7 +105,7 @@ export function pageHtml(script: string, atlas: Atlas, owner: string, line: stri
   <h1>codeatlas</h1>
   <p class="sub">The code that the repositories of ${escapeHtml(owners)} write again and again. The atlas scans each public repository every week.</p>
   ${line}
-  <nav><a href="#homes">Homes</a><a href="#topics">Topics</a><a href="#pairs">Pairs</a><a href="#trend">Trend</a><a href="#levels">Levels</a><a href="#exact">Exact</a><a href="#repos">Repositories</a><a href="#classes">Classes</a><a href="#names">Names</a><a href="#purposes">Purposes</a><a href="#complex">Complex</a><a href="#markers">Markers</a><a href="data/queries.json">Queries</a><a href="data/atlas.json">Data</a><a href="status/">Status</a><a href="releases/">Releases</a><a href="https://github.com/${escapeHtml(owner)}/codeatlas">Source</a></nav>
+  <nav><a href="#homes">Homes</a><a href="#topics">Topics</a><a href="#pairs">Pairs</a><a href="#trend">Trend</a><a href="#levels">Levels</a><a href="#exact">Exact</a><a href="#repos">Repositories</a><a href="#classes">Classes</a><a href="#names">Names</a><a href="#purposes">Purposes</a><a href="#complex">Complex</a><a href="#categories">Categories</a><a href="#markers">Markers</a><a href="data/queries.json">Queries</a><a href="data/atlas.json">Data</a><a href="status/">Status</a><a href="releases/">Releases</a><a href="https://github.com/${escapeHtml(owner)}/codeatlas">Source</a></nav>
 </header>
 <main id="app" data-owner="${escapeHtml(owner)}"><p class="empty">Loading the atlas.</p></main>
 <script type="module">${script.replace(/<\/script/gi, "<\\/script")}</script>
@@ -197,6 +197,12 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--in
 .chip b{margin-left:6px;color:var(--ink-3);font-weight:500}
 .tip{position:absolute;display:none;z-index:10;max-width:320px;background:var(--ink);color:var(--surface);font-size:13px;padding:6px 9px;border-radius:6px;pointer-events:none}
 .empty{color:var(--ink-3)}
+.interval{display:block;margin-top:4px;max-width:100%}
+.interval-track{fill:var(--surface-2)}
+.interval-range{fill:var(--s1)}
+.interval-value{fill:var(--accent)}
+.interval-target{stroke:var(--ink-2);stroke-width:1.5}
+.share-text{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .trend-chart{display:block;width:100%;height:auto;max-height:240px;margin-bottom:6px}
 .trend-chart .grid{stroke:var(--line);stroke-width:1}
 .trend-line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}

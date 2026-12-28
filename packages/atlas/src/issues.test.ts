@@ -3,10 +3,13 @@ import { callerOf } from "@procedures/client";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
+import type { Finding } from "./finding.ts";
+import { GH_TRIES, GhError, type GhCall } from "./gh.ts";
 import {
   applyIssues,
   findingPrecision,
   findingsOfRepo,
+  ISSUE_APPLY_DURATION_METRIC,
   ISSUE_LABEL,
   ISSUE_STEPS_METRIC,
   ISSUES_READ_LIMIT,
@@ -17,27 +20,27 @@ import {
   stepCalls,
   verdictOfLabels,
   type AtlasIssue,
-  type Finding,
   type FindingPlace,
   type IssueStep,
 } from "./issues.ts";
 import { queryOf } from "./query.ts";
 import { Catalog } from "./store.ts";
 import { GitRepos } from "./testing/git-repo.ts";
+import { issuePage, issueReply, type IssueRow } from "./testing/issue-reply.ts";
 import { atlasTools } from "./tools.ts";
 
 const place: FindingPlace = { owner: "o", repo: "r", commit: "c1" };
 
 const finding = (name: string, value = 20): Finding => ({ key: `complex-function:src/a.ts#${name}`, kind: "complex-function", title: `The function ${name} is hard to read`, path: "src/a.ts", line: 3, endLine: 9, value, limit: 15 });
 
-const issue = (number: number, of: Finding, more: Partial<AtlasIssue> = {}): AtlasIssue => ({ number, open: true, title: of.title, body: issueBody(of, place), labels: [ISSUE_LABEL], ...more });
+const issue = (number: number, of: Finding, more: Partial<AtlasIssue> = {}): AtlasIssue => ({ number, url: `https://github.com/o/r/issues/${number}`, open: true, title: of.title, body: issueBody(of, place), labels: [ISSUE_LABEL], ...more });
 
 /** A model of GitHub: it does the steps on a list of issues. */
 function after(issues: readonly AtlasIssue[], steps: readonly IssueStep[]): AtlasIssue[] {
   const list = issues.map((i) => ({ ...i }));
   for (const step of steps) {
     if (step.kind === "create") {
-      list.push({ number: list.length + 1, open: true, title: step.title, body: step.body, labels: [ISSUE_LABEL] });
+      list.push({ number: list.length + 1, url: "", open: true, title: step.title, body: step.body, labels: [ISSUE_LABEL] });
       continue;
     }
     const at = list.findIndex((i) => i.number === step.number);
@@ -137,16 +140,47 @@ describe("the verdicts", () => {
 });
 
 describe("the calls of GitHub", () => {
-  it("reads all the issues, and stops at the limit of the read", async () => {
-    const rows = (count: number): string => JSON.stringify(Array.from({ length: count }, (_, i) => ({ number: i + 1, state: i === 0 ? "OPEN" : "CLOSED", title: "t", body: "b", labels: [{ name: "atlas" }] })));
-    let seen: readonly string[] = [];
-    const read = await issuesOf("o/r", async (args) => ((seen = args), rows(2)));
-    expect(read).toEqual([
-      { number: 1, open: true, title: "t", body: "b", labels: ["atlas"] },
-      { number: 2, open: false, title: "t", body: "b", labels: ["atlas"] },
+  const row = (number: number, state: string, body = "b"): IssueRow => ({ number, state, title: "t", body, labels: [{ name: "atlas" }] });
+
+  it("reads each page of the issues, and does not use the search of GitHub", async () => {
+    const calls: string[] = [];
+    const read = await issuesOf("o/r", async (args) => (calls.push(args.join(" ")), calls.length === 1 ? issueReply([row(1, "OPEN")], "next", 2) : issueReply([row(2, "CLOSED")], null, 2)));
+    expect(read.map((one) => [one.number, one.open, one.url, one.labels])).toEqual([
+      [1, true, "https://github.com/o/r/issues/1", ["atlas"]],
+      [2, false, "https://github.com/o/r/issues/2", ["atlas"]],
     ]);
-    expect(seen.join(" ")).toContain("--state all");
-    await expect(issuesOf("o/r", async () => rows(ISSUES_READ_LIMIT))).rejects.toThrow("not complete");
+    expect(calls.map((call) => [call.startsWith("api graphql"), call.includes("search("), call.includes("after=next")])).toEqual([
+      [true, false, false],
+      [true, false, true],
+    ]);
+  });
+
+  it("refuses a part of the issues, because a missing key makes a second issue", async () => {
+    const read = async (output: string): Promise<unknown> => await issuesOf("o/r", async () => output);
+    await expect(read(issueReply([row(1, "OPEN")], null, 2))).rejects.toThrow("The pages have 1 of 2 issues");
+    await expect(read(issueReply([row(1, "OPEN")], null, ISSUES_READ_LIMIT))).rejects.toThrow("not complete");
+    await expect(read(JSON.stringify({ data: { repository: null } }))).rejects.toThrow("no repository o/r");
+    await expect(read(JSON.stringify({ errors: [{ message: "Slow down." }], data: null }))).rejects.toThrow("Slow down.");
+    await expect(read(JSON.stringify({ data: { repository: { ...issuePage([]), hasIssuesEnabled: false } } }))).rejects.toThrow("turned them off");
+  });
+
+  it("does not send a new issue again after a fault, and finds the issue that GitHub made", async () => {
+    const steps = planIssues([finding("f")], [], place).steps;
+    const run = async (made: readonly IssueRow[], status: number): Promise<{ result: unknown; creates: number }> => {
+      let creates = 0;
+      const call: GhCall = async (args, options) => {
+        if (args[0] === "api") return issueReply(made);
+        if (args[1] !== "create" || args[0] !== "issue") return "";
+        // As the real call does it, a try after a fault sends the issue again
+        creates += options?.tries ?? GH_TRIES;
+        throw new GhError("gh issue create", `HTTP ${status}`, { status, transient: status >= 500 });
+      };
+      return { result: await applyIssues("o/r", steps, call).catch((error: unknown) => String(error)), creates };
+    };
+    const body = issueBody(finding("f"), place);
+    expect(await run([row(7, "OPEN", body)], 502)).toEqual({ result: ["https://github.com/o/r/issues/7"], creates: 1 });
+    expect(await run([row(7, "OPEN")], 502)).toEqual({ result: "GhError: gh issue create failed: HTTP 502", creates: 1 });
+    expect(await run([row(7, "OPEN", body)], 403)).toEqual({ result: "GhError: gh issue create failed: HTTP 403", creates: 1 });
   });
 
   it("writes the mark before it closes an issue", () => {
@@ -170,7 +204,9 @@ describe("the calls of GitHub", () => {
         ["codeatlas.issues.apply", 2, undefined],
         ["codeatlas.issues.apply", 1, "Error"],
       ]);
-      const points = (await capture.metricPoints()).filter((p) => p.name === ISSUE_STEPS_METRIC);
+      const all = await capture.metricPoints();
+      expect(new Set(all.filter((p) => p.name === ISSUE_APPLY_DURATION_METRIC).map((p) => p.attributes["codeatlas.issues.outcome"]))).toEqual(new Set(["ok", "failed"]));
+      const points = all.filter((p) => p.name === ISSUE_STEPS_METRIC);
       expect(new Set(points.map((p) => p.attributes["codeatlas.issues.step"]))).toEqual(new Set(["close", "create"]));
     } finally {
       await capture.shutdown();

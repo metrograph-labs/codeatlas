@@ -21,6 +21,9 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | `formulas-1.jsonl` | The owner verdicts of the formula leads (CA15): the hash of the class, the verdict, the reason and the day. |
 | `debt-markers-1.jsonl` | The verdict on each of the 70 hits of the debt marker rule in 9 npm packages. The rows have no text of the comments. |
 | `pull-age-1.jsonl` | The check of 40 pull requests older than 7 days against the REST API of GitHub. |
+| `copied-1.jsonl` | The verdict of an agent on each of the 63 copied functions of 18 public repositories (CA22). The field `by` tells who gave the verdict. The field `person` is empty until a person checks the row. |
+| `purpose-check-1.json` | The check of the categories of `subset-1.jsonl` (CA12): 146 functions, 12 or fewer of each category, each with the label of an agent. The field `by` tells who gave the label. The field `person` is empty until a person checks the item. |
+| `ratchet-history-1.json` | The replay of the ratchet on the last 40 changes of each of 8 public repositories (2026-12-24). It is a measurement and has no label. A test compares its version and its limits with the code. |
 | `pilot-1.jsonl` | The labels of the first pilot of Layer 2 (CA13): 172 functions of `otel-ts`, `page-lifecycle-tracker` and `ste-lint`, from one blind model. |
 
 The command `codeatlas sample` wrote `sample.json` from the catalog of the CI run 42455568174, at the commit `1b710df` of this repository. The function of an item is at its `repo`, `commit`, `path` and lines `line` to `endLine`.
@@ -136,6 +139,40 @@ The owners of the copies are the agents that keep each repository. They read the
 - A better figure needs the labels of a person. The 97 items of the audit have none yet.
 - With them, `--person person=<answers.jsonl>` puts the answers of the person first, and the same command gives the final table.
 
+### The check with the same number of each category
+
+A sample of all the functions has 1 to 3 items of most categories, and that gives no figure. Thus `purpose-check-1.json` has 12 functions of each category of `subset-1.jsonl`, or all of them for a category with fewer than 12.
+
+- The draw comes from the clones of 26 public repositories of 2026-12-24. They hold 711 of the 999 labeled functions with the same code hash. The draw leaves out the other 288. They changed after the labels, or no clone holds their repository.
+- An agent read each function and gave its category. It did not see the label of the labeler, and the order of the items is mixed. The agent saw at most 30 lines of a long function.
+- No person checked a label. The agent and the labeler are both models, so they can make the same mistakes. Thus each figure is provisional.
+- A person checks an item with a category in its field `person`. That label replaces the label of the agent. To stay blind, read the function before the field `category`.
+- The recall uses the size of each category, because one item of `compute` stands for 23 functions, and one item of `config-build` stands for 1. The table of `categories` has no such weight, so do not use it for this file.
+
+The check has 146 items of 711 functions. No person checked a label, so each figure is provisional. The share with the right category is 0.84 [0.71, 0.90].
+
+| Category | Functions | Checked | Precision | Recall | Target 0.85 |
+| --- | ---: | ---: | --- | --- | --- |
+| `compute` | 280 | 12 | 0.75 [0.47, 0.91] | 0.93 [0.76, 0.97] | open |
+| `config-build` | 8 | 8 | no read | no read | no-read |
+| `file-io` | 21 | 12 | 0.92 [0.65, 0.99] | 0.73 [0.17, 0.89] | open |
+| `format-text` | 71 | 12 | 1.00 [0.76, 1.00] | 1.00 [0.47, 1.00] | open |
+| `network-io` | 9 | 9 | no read | no read | no-read |
+| `other` | 9 | 9 | no read | no read | no-read |
+| `parse` | 67 | 12 | 0.92 [0.65, 0.99] | 0.96 [0.42, 0.99] | open |
+| `process-io` | 17 | 12 | 0.83 [0.55, 0.95] | 1.00 [0.14, 1.00] | open |
+| `state-control` | 16 | 12 | 0.75 [0.47, 0.91] | 0.73 [0.12, 0.89] | open |
+| `test-support` | 18 | 12 | 0.67 [0.39, 0.86] | 1.00 [0.12, 1.00] | open |
+| `transform-data` | 125 | 12 | 0.92 [0.65, 0.99] | 0.60 [0.39, 0.78] | open |
+| `ui-render` | 40 | 12 | 0.92 [0.65, 0.99] | 1.00 [0.31, 1.00] | open |
+| `validate` | 30 | 12 | 0.83 [0.55, 0.95] | 0.82 [0.22, 0.90] | open |
+
+- No category reaches the target of 0.85 with its lower end, and no category is under the target with its upper end. 12 items are too few to tell.
+- The most frequent difference goes to `transform-data`: 8 of the 24. The labeler gave these functions 6 other categories. Its recall is thus the lowest.
+- The labeler gave `test-support` to 4 functions that do a calculation or a check for a test.
+
+The command to repeat the figures is `codeatlas category-check --labels labels/subset-1.jsonl --check labels/purpose-check-1.json`.
+
 ## Gaps of the map
 
 A gap is code with no allowed home. The pilot found these gaps:
@@ -244,6 +281,17 @@ The command `codeatlas formulas` gives the classes of formula skeletons. The fir
 - The first round has 7 right, 17 partial and 6 wrong verdicts. The copy precision is 24 of 30: 0.800 [0.627, 0.905]. The home precision is 7 of 24: 0.292 [0.149, 0.492]. Thus the copies are real, and the choice of the home is the weak part.
 - Each run gives the recall of `finds-1.jsonl` at the floors 2 and 3. Thus a change of the scan shows as a gain or a loss.
 - The scan costs no model tokens. The report gives the tokens for each right move.
+
+## The precision of the copied functions (CA22)
+
+The finding `copied-function` is a function that one repository has more than one time, with the same exact hash. `copied-1.jsonl` has a verdict on each finding in 18 public repositories, each at its commit of 2026-12-24.
+
+- An agent read each function and the comments at each place. It is not a person.
+- The verdicts are the ones of the issues: `fix` 40, `fine` 21 and `wrong` 2. The verdicts fix and fine are right: 61 of 63, 0.968 [0.891, 0.991].
+- The first scan had 85 findings. 22 of them were callbacks with no name, and their key changes with each edit around them. Thus the rule leaves them out. The same data made this rule, so the figure is in-sample.
+- One wrong finding is two functions with the same text that call a different local function. The exact hash does not see this. The issue tells the owner to compare such names.
+- The other wrong finding is a file of old copies. A test compares them with the function that replaced them.
+- Most `fine` rows are closures over the state of their file, or copies by choice, for example a reference evaluator that the tests compare with the fast one.
 
 ## The precision of the tenet checks
 

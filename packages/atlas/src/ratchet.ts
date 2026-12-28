@@ -1,12 +1,17 @@
 /**
  * The ratchet (CA18 of `docs/ROADMAP.md`): a change keeps the functions of a repository at their limits or better.
  *
- * It has three rules. A new function outside the tests is at most at each limit. The total excess of the repository does
- * not rise. With a coverage report of the base, a hotspot does not get more complex (`ratchet-hotspot.ts`).
+ * It has four rules. A new function outside the tests is at most at each limit. An earlier function does not go from a
+ * limit or below to over it. The total excess of the repository does not rise. With a coverage report of the base, a
+ * hotspot does not get more complex (`ratchet-hotspot.ts`).
  *
  * The excess of a function is its value over the limit, or 0. An unchanged file has the same excess before
  * and after, so the changed files alone give the rise of the full total. Thus the ratchet needs no stored baseline.
+ *
+ * What the ratchet cannot compare does not pass. A function of a file with no read before the change is new. A file with
+ * no read after it gives the verdict `no-read`. An exception gives no room to the other functions.
  */
+import { diagnostics } from "@mark1russell7/otel-ts/log";
 import { SpanStatusCode, metrics, trace } from "@opentelemetry/api";
 import { runCommand } from "@procedures/shell/command";
 import * as z from "zod";
@@ -14,13 +19,16 @@ import { churnLogArgs, churnOfLog, CHURN_DAYS } from "./churn.ts";
 import { coverageOfDir } from "./coverage.ts";
 import { factsOf, type FunctionFact } from "./facts.ts";
 import { ATLAS_SCOPE } from "./gh.ts";
-import { defaultBase } from "./ratchet-base.ts";
-import { RATCHET_DIMENSIONS, type RatchetDimension, type RatchetFunction, type RatchetValues } from "./ratchet-function.ts";
+import { commitBefore, defaultBase } from "./ratchet-base.ts";
+import { placeOf, RATCHET_DIMENSIONS, type RatchetDimension, type RatchetFunction, type RatchetValues } from "./ratchet-function.ts";
 import { hotspotAnnotations, hotspotLines, hotspotReading, type HotspotReading } from "./ratchet-hotspot.ts";
-import { hasGeneratedHeader, isSource, linguistGenerated, MAX_BYTES, TEST } from "./scan.ts";
+import { countedFunctions, isRatchetSource, RATCHET_MAX_BYTES } from "./ratchet-scope.ts";
+import { hasGeneratedHeader, linguistGenerated } from "./scan.ts";
 
 /** The version of the report of the ratchet. New limits or a new rule give a new version. */
-export const RATCHET_VERSION: string = "ratchet/2";
+export const RATCHET_VERSION: string = "ratchet/4";
+
+const diagnostic = diagnostics(ATLAS_SCOPE);
 
 /** The time limit of one start of git. */
 const GIT_TIMEOUT_MS = 120_000;
@@ -61,27 +69,37 @@ export interface RatchetComparison {
   readonly added: readonly RatchetRow[];
   /** The functions that were there before and have more excess after the change. */
   readonly worse: readonly RatchetRow[];
-  /** The change of the total excess. A number over 0 breaks the second rule. */
+  /** The change of the total excess. A number over 0 breaks the third rule. */
   readonly rise: RatchetValues;
+}
+
+/**
+ * This function gives the earlier functions that went over a limit: at the limit or below before, and over it after.
+ * Each row breaks the second rule, also when another function got simpler.
+ */
+export function crossedOf(comparison: RatchetComparison): RatchetRow[] {
+  return comparison.worse.filter((row) => row.before !== null && row.before <= row.limit);
 }
 
 const excess = (value: number, limit: number): number => Math.max(0, value - limit);
 
-const placeOf = (fn: { readonly path: string; readonly name: string }): string => `${fn.path}#${fn.name}`;
+/** The name of a callback or of a function with no name. Two such functions can have the same name and nothing in common. */
+const NO_NAME = /<anonymous>|\[\d*\]|\(\)/;
 
 /**
  * This function finds the earlier form of each function of `after`. The same place is the first match. A function that
- * left its place matches by its code, and then by its name. A function with no match is new.
+ * left its place matches by its code, and then by its name when it has a name of its own. A function with no match is new.
  */
 export function earlierForms(before: readonly RatchetFunction[], after: readonly RatchetFunction[]): Map<RatchetFunction, RatchetFunction> {
   const left = new Set(before);
   const pairs = new Map<RatchetFunction, RatchetFunction>();
-  const keys: readonly ((fn: RatchetFunction) => string)[] = [placeOf, (fn) => fn.hash, (fn) => fn.name];
+  const keys: readonly ((fn: RatchetFunction) => string | null)[] = [placeOf, (fn) => fn.hash, (fn) => (NO_NAME.test(fn.name) ? null : fn.name)];
   for (const key of keys) {
     const waiting = Map.groupBy(left, key);
     for (const fn of after) {
-      if (pairs.has(fn)) continue;
-      const match = waiting.get(key(fn))?.shift();
+      const wanted = key(fn);
+      if (pairs.has(fn) || wanted === null) continue;
+      const match = waiting.get(wanted)?.shift();
       if (match === undefined) continue;
       pairs.set(fn, match);
       left.delete(match);
@@ -155,7 +173,7 @@ export function blobsOf(output: string): Map<string, string> {
 }
 
 /** This function starts git in `root` and gives its output. It throws when git fails. */
-async function git(root: string, args: readonly string[], options: { readonly input?: string; readonly encoding?: BufferEncoding } = {}): Promise<string> {
+export async function git(root: string, args: readonly string[], options: { readonly input?: string; readonly encoding?: BufferEncoding } = {}): Promise<string> {
   const result = await runCommand("git", { args: ["-C", root, ...args], timeout: GIT_TIMEOUT_MS, maxOutputBytes: 256 * 1024 * 1024, ...options });
   if (result.success && result.truncated === undefined) return result.stdout;
   const reason = result.timedOut === true ? "it took too long" : result.truncated === undefined ? result.stderr.trim().split(/\r?\n/)[0] : "its output is too long";
@@ -163,6 +181,38 @@ async function git(root: string, args: readonly string[], options: { readonly in
 }
 
 const commitOf = async (root: string, ref: string): Promise<string> => (await git(root, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`])).trim();
+
+/** The two commits of a change. */
+export interface ChangeRange {
+  /** The merge base of the branch that the change goes into and the changed commit. In a shallow checkout of a push, it is the commit before the push. */
+  readonly base: string;
+  readonly head: string;
+}
+
+/** This function gives the two commits of a change. The default base is `defaultBase`, and the default head is `HEAD`. */
+export async function changeRange(options: { readonly root: string; readonly base?: string | undefined; readonly head?: string | undefined }): Promise<ChangeRange> {
+  const { root } = options;
+  const head = await commitOf(root, options.head ?? "HEAD");
+  const into = await commitOf(root, options.base ?? (await defaultBase((args) => git(root, args))));
+  try {
+    return { base: (await git(root, ["merge-base", into, head])).trim(), head };
+  } catch (error) {
+    // The shared CI fetches only the commit before a push, with no history between it and the head
+    if (options.base === undefined && into === commitBefore()) return { base: into, head };
+    throw error;
+  }
+}
+
+/** This function gives the files that differ between the two commits. */
+export async function changedFiles(root: string, { base, head }: ChangeRange): Promise<ChangedFile[]> {
+  return changedFilesOf(await git(root, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, head]));
+}
+
+/** This function gives the text of each blob id, from one start of git. */
+export async function textsOfBlobs(root: string, ids: Iterable<string>): Promise<Map<string, string>> {
+  const all = [...new Set(ids)];
+  return all.length === 0 ? new Map<string, string>() : blobsOf(await git(root, ["cat-file", "--batch"], { input: `${all.join("\n")}\n`, encoding: "latin1" }));
+}
 
 /** This function gives the values of each function of one source. */
 export function functionsOfSource(path: string, text: string): RatchetFunction[] {
@@ -231,7 +281,7 @@ export interface RatchetReport extends RatchetComparison {
 
 /** This function gives the verdict of a comparison. A source with no read is not a pass. */
 export function ratchetVerdict(comparison: RatchetComparison, unread: readonly RatchetUnread[], hotspots: HotspotReading | null = null): RatchetVerdict {
-  if ((hotspots?.grown.length ?? 0) > 0 || comparison.added.length > 0 || RATCHET_DIMENSIONS.some((d) => comparison.rise[d] > 0)) return "fail";
+  if ((hotspots?.grown.length ?? 0) > 0 || comparison.added.length > 0 || crossedOf(comparison).length > 0 || RATCHET_DIMENSIONS.some((d) => comparison.rise[d] > 0)) return "fail";
   return unread.some((row) => row.side === "after") ? "no-read" : "pass";
 }
 
@@ -248,51 +298,89 @@ async function hotspotsOf(root: string, base: string, coverage: string, pairs: R
   return hotspotReading(pairs, { churn: new Map(churnOfLog(log, paths).map((file) => [file.path, file.commits])), coverage: coverageOfDir(coverage, paths).functions });
 }
 
-/** This function compares the changed sources outside the tests between the merge base of `base` and `head`. */
-async function check(options: RatchetOptions): Promise<RatchetReport> {
+/** The functions of the changed sources outside the tests, before and after a change. */
+export interface ChangeRead {
+  readonly base: string;
+  readonly head: string;
+  /** The changed sources that the read chose. */
+  readonly files: number;
+  readonly allowed: readonly RatchetAllowance[];
+  readonly unread: readonly RatchetUnread[];
+  readonly before: readonly RatchetFunction[];
+  readonly after: readonly RatchetFunction[];
+}
+
+/** This function reads the root `package.json` at a commit. With no such file, it gives an empty object. */
+async function manifestAt(root: string, commit: string): Promise<string> {
+  const names = await git(root, ["ls-tree", "--name-only", commit, "package.json"]);
+  return names.trim() === "" ? "{}" : await git(root, ["show", `${commit}:package.json`]);
+}
+
+const EarlierManifest = z.object({ ratchet: z.object({ allow: z.array(z.unknown()) }) });
+const EarlierEntry = z.object({ function: z.string() });
+
+/** This function gives the places of the exceptions before a change. A wrong field there is not a fault of the change, so it leaves out only that entry. */
+function earlierPlaces(manifest: string): Set<string> {
+  let json: unknown;
+  try {
+    json = JSON.parse(manifest);
+  } catch {
+    return new Set();
+  }
+  const entries = EarlierManifest.safeParse(json).data?.ratchet.allow ?? [];
+  return new Set(entries.flatMap((entry) => EarlierEntry.safeParse(entry).data?.function ?? []));
+}
+
+/** This function reads the changed sources outside the tests between the merge base of `base` and `head`. */
+export async function readChange(options: Omit<RatchetOptions, "coverage">): Promise<ChangeRead> {
   const { root } = options;
-  const head = await commitOf(root, options.head ?? "HEAD");
-  const base = (await git(root, ["merge-base", await commitOf(root, options.base ?? (await defaultBase((args) => git(root, args)))), head])).trim();
-  const diff = changedFilesOf(await git(root, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, head]));
-  const sources = diff.filter((file) => isSource(file.path) && !TEST.test(file.path));
+  const range = await changeRange(options);
+  const { base, head } = range;
+  const diff = await changedFiles(root, range);
+  const sources = diff.filter((file) => isRatchetSource(file.path));
   const allFiles = (await git(root, ["ls-files", "-z"])).split("\0").filter((file) => file !== "");
   const marked = linguistGenerated(root, allFiles, sources.map((file) => file.path));
   const chosen = sources.filter((file) => !marked.has(file.path));
-  const ids = [...new Set(chosen.flatMap((file) => [file.before, file.after].filter((id) => id !== null)))];
-  const texts = ids.length === 0 ? new Map<string, string>() : blobsOf(await git(root, ["cat-file", "--batch"], { input: `${ids.join("\n")}\n`, encoding: "latin1" }));
-  const names = await git(root, ["ls-tree", "--name-only", head, "package.json"]);
-  const allowed = names.trim() === "" ? [] : allowancesOf(await git(root, ["show", `${head}:package.json`]));
+  const texts = await textsOfBlobs(root, chosen.flatMap((file) => [file.before, file.after].filter((id) => id !== null)));
+  const allowed = allowancesOf(await manifestAt(root, head));
+  const allowedBefore = earlierPlaces(await manifestAt(root, base));
 
   const unread: RatchetUnread[] = [];
   const read = (path: string, side: RatchetUnread["side"], id: string | null): RatchetFunction[] | null => {
     const text = id === null ? undefined : texts.get(id);
-    if (text === undefined || Buffer.byteLength(text) > MAX_BYTES || hasGeneratedHeader(text)) return [];
+    if (text === undefined || hasGeneratedHeader(text)) return [];
     try {
+      if (Buffer.byteLength(text) > RATCHET_MAX_BYTES) throw new Error(`The file is too large for a read. The limit is ${RATCHET_MAX_BYTES} bytes`);
       return functionsOfSource(path, text);
     } catch (error) {
       unread.push({ path, side, error: String(error instanceof Error ? error.message : error).split("\n")[0] ?? "" });
       return null;
     }
   };
-  const skip = new Set(allowed.map((entry) => entry.function));
   const before: RatchetFunction[] = [];
   const after: RatchetFunction[] = [];
   for (const file of chosen) {
     const old = read(file.path, "before", file.before);
     const now = read(file.path, "after", file.after);
-    // A file with one unread side has no comparison: its functions are neither new nor better
-    if (old === null || now === null) continue;
-    before.push(...old.filter((fn) => !skip.has(placeOf(fn))));
-    after.push(...now.filter((fn) => !skip.has(placeOf(fn))));
+    // With no read after the change, the functions are not known. With no read before it, each function is new
+    if (now === null) continue;
+    before.push(...(old ?? []));
+    after.push(...now);
   }
+  return { base, head, files: chosen.length, allowed, unread, ...countedFunctions(before, after, earlierForms(before, after), { before: allowedBefore, after: new Set(allowed.map((entry) => entry.function)) }) };
+}
+
+/** This function reads the change and compares its functions with the limits. */
+async function check(options: RatchetOptions): Promise<RatchetReport> {
+  const { base, head, files, allowed, unread, before, after } = await readChange(options);
   const comparison = compareRatchet(before, after);
-  const hotspots = options.coverage === undefined ? null : await hotspotsOf(root, base, options.coverage, earlierForms(before, after));
+  const hotspots = options.coverage === undefined ? null : await hotspotsOf(options.root, base, options.coverage, earlierForms(before, after));
   return {
     version: RATCHET_VERSION,
     base,
     head,
     limits: RATCHET_LIMITS,
-    files: chosen.length,
+    files,
     functions: after.length,
     allowed,
     unread,
@@ -316,7 +404,9 @@ export async function ratchet(options: RatchetOptions): Promise<RatchetReport> {
     try {
       const report = await check(options);
       verdict = report.verdict;
-      span.setAttributes({ "codeatlas.ratchet.files": report.files, "codeatlas.ratchet.functions": report.functions, "codeatlas.ratchet.added": report.added.length, "codeatlas.ratchet.unread": report.unread.length, ...(report.hotspots === null ? {} : { "codeatlas.ratchet.hotspots": report.hotspots.grown.length }) });
+      const counts = { "codeatlas.ratchet.files": report.files, "codeatlas.ratchet.functions": report.functions, "codeatlas.ratchet.added": report.added.length, "codeatlas.ratchet.crossed": crossedOf(report).length, "codeatlas.ratchet.unread": report.unread.length, ...(report.hotspots === null ? {} : { "codeatlas.ratchet.hotspots": report.hotspots.grown.length }) };
+      span.setAttributes(counts);
+      if (verdict !== "pass") diagnostic.warn(`The verdict of the ratchet is ${verdict}.`, { "codeatlas.ratchet.verdict": verdict, ...counts });
       return report;
     } catch (error) {
       span.setAttribute("error.type", error instanceof Error ? error.name : "_OTHER");
@@ -371,10 +461,11 @@ export function ratchetMarkdown(report: RatchetReport): string {
 export function ratchetAnnotations(report: RatchetReport): string[] {
   const place = (row: RatchetRow): string => `file=${row.path},line=${row.line}`;
   const risen = RATCHET_DIMENSIONS.filter((d) => report.rise[d] > 0);
+  const crossed = new Set(crossedOf(report));
   return [
     ...report.added.map((row) => `::error ${place(row)}::The new function ${row.name} has a ${TITLES[row.dimension].toLowerCase()} of ${row.after}. The limit is ${row.limit}.`),
     ...report.worse
-      .filter((row) => risen.includes(row.dimension))
+      .filter((row) => crossed.has(row) || risen.includes(row.dimension))
       .map((row) => `::error ${place(row)}::The ${TITLES[row.dimension].toLowerCase()} of ${row.name} went from ${row.before} to ${row.after}. The limit is ${row.limit}.`),
     ...hotspotAnnotations(report.hotspots),
     ...risen.map((d) => `::error::The total excess of the ${TITLES[d].toLowerCase()} rises by ${report.rise[d]}. Make a function simpler until the change is 0 or less.`),

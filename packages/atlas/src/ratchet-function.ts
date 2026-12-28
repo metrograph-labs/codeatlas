@@ -16,3 +16,6 @@ export interface RatchetFunction {
   /** The hash of the code with no names, to find a function that moved and got a new name. */
   readonly hash: string;
 }
+
+/** This function gives the place of a function: `<path>#<qualified name>`. */
+export const placeOf = (fn: { readonly path: string; readonly name: string }): string => `${fn.path}#${fn.name}`;
