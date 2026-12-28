@@ -4,20 +4,14 @@
  */
 import { writeFileSync } from "node:fs";
 import { isSafeName } from "./clone.ts";
-import { planOfFindings, scanFindings, type IssueDryRun } from "./issue-plan.ts";
-import { applyIssues, findingsOfRepo, NEW_ISSUES_LIMIT, type FindingsRead } from "./issues.ts";
+import { scanFindings } from "./issue-plan.ts";
+import { syncIssues, type IssuesResult } from "./issue-sync.ts";
+import { findingsOfRepo, NEW_ISSUES_LIMIT, type FindingsRead } from "./issues.ts";
 import { notes, printer } from "./print.ts";
 import { queryOf } from "./query.ts";
 import { readOnlyCatalog } from "./store.ts";
 
 const USAGE = "Usage: codeatlas issues (--db <catalog.sqlite> | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]";
-
-/** The answer of the command. */
-export interface IssuesResult extends IssueDryRun {
-  readonly applied: boolean;
-  /** The address of each new issue. */
-  readonly created: readonly string[];
-}
 
 /** This function reads the findings of the repository from the catalog `path`. */
 async function catalogFindings(path: string, owner: string, repo: string): Promise<FindingsRead | null> {
@@ -56,10 +50,7 @@ export async function issuesCommand(argv: readonly string[]): Promise<number> {
   const slug = `${owner}/${repo}`;
   try {
     const read = root === undefined ? await catalogFindings(db ?? "", owner, repo) : await scanFindings(root, owner, repo);
-    const plan = await planOfFindings(slug, read, limit);
-    const apply = argv.includes("--apply");
-    const created = apply ? await applyIssues(slug, plan.steps) : [];
-    const result: IssuesResult = { ...plan, applied: apply, created };
+    const result = await syncIssues(slug, read, { limit, apply: argv.includes("--apply") });
     if (markdown !== undefined) writeFileSync(markdown, issuesMarkdown(result));
     printer.json(result);
     return 0;

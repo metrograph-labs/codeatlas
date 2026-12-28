@@ -203,7 +203,7 @@ const USAGE = `Usage:
   codeatlas fresh (--owner <owners> | --owners) --db <catalog.sqlite> [--changed <names.txt>] [--out fresh.json] [--markdown fresh.md] [--gate]
 
   <owners> is one login, or a list of logins with commas. --owners gives each owner of the atlas.
-  codeatlas mcp --db <catalog.sqlite> [--write]
+  codeatlas mcp --db <catalog.sqlite> [--write] [--write-issues]
   codeatlas tool <name> [<json input>] --db <catalog.sqlite>`;
 
 /**

@@ -44,8 +44,10 @@ export class CallError extends Error {
   }
 }
 
-/** The options of a call that the tests give: the clock, the random numbers and the lines for a person. */
+/** The options of a call: its tries, and the clock, the random numbers and the lines for a person that the tests give. */
 export interface TryOptions {
+  /** The most tries of the call. The default is `CALL_TRIES`. A call that makes something has 1, because its fault can come after its work. */
+  readonly tries?: number | undefined;
   readonly clock?: Clock | undefined;
   readonly random?: (() => number) | undefined;
   /** This function gets one line for each try that failed and starts again. The default writes it to the standard error. */
@@ -81,13 +83,14 @@ export interface TriedCall extends TryOptions {
 }
 
 /**
- * This function starts a program and gives its output. After a transient fault it tries again, to `CALL_TRIES` tries.
+ * This function starts a program and gives its output. After a transient fault it tries again, to the most tries of the call.
  * It throws the error of the program after the last try, and at once after each other failure.
  */
 export async function callWithTries(program: TriedProgram, call: TriedCall): Promise<string> {
   const { command, timeoutMs } = call;
   const { prefix } = program;
   const log = call.log ?? notes.line;
+  const most = call.tries ?? CALL_TRIES;
   const meter = metrics.getMeter(ATLAS_SCOPE);
   const tries = meter.createCounter(`${prefix}.tries`, { unit: "{try}", description: `The tries of the calls of ${program.title}.` });
   const duration = meter.createHistogram(`${prefix}.duration`, { unit: "s", description: `The duration of a call of ${program.title} with all its tries.` });
@@ -107,8 +110,8 @@ export async function callWithTries(program: TriedProgram, call: TriedCall): Pro
       const fault: CallFault = result.timedOut === true ? { status: null, transient: call.retryTimeout ?? true } : result.truncated === undefined ? program.fault(reason) : { status: null, transient: false };
       const error = new program.error(command, reason, fault);
       tries.add(1, { [`${prefix}.command`]: command, [`${prefix}.outcome`]: error.transient ? "transient" : "failed" });
-      if (error.transient && attempt < CALL_TRIES) {
-        const line = `${error.message}. Try ${attempt} of ${CALL_TRIES} failed, so the call starts again.`;
+      if (error.transient && attempt < most) {
+        const line = `${error.message}. Try ${attempt} of ${most} failed, so the call starts again.`;
         // The record takes its trace from the active context. An SDK with a context manager gives the link to the span.
         // The line is for the person who reads the output of the command.
         context.with(trace.setSpan(context.active(), span), () => {
@@ -121,7 +124,7 @@ export async function callWithTries(program: TriedProgram, call: TriedCall): Pro
     try {
       return await retry(once, {
         ...CALL_BACKOFF,
-        tries: CALL_TRIES,
+        tries: most,
         retryable: (error) => error instanceof CallError && error.transient,
         clock: call.clock,
         random: call.random,

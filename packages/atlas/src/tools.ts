@@ -17,7 +17,8 @@ import type { CatalogQuery } from "./query.ts";
 import type { GhCall } from "./gh.ts";
 import { planOfFindings, scanFindings, type IssueDryRun } from "./issue-plan.ts";
 import type { Finding } from "./finding.ts";
-import { findingsOfRepo, ISSUES_READ_LIMIT, type FindingPlace, type IssueStep } from "./issues.ts";
+import { checkOrigin, syncIssues, type IssuesResult } from "./issue-sync.ts";
+import { findingsOfRepo, ISSUES_READ_LIMIT, type FindingPlace, type FindingsRead, type IssueStep } from "./issues.ts";
 import { fanOutPlan } from "./fan-out.ts";
 import { changeContext, CONTEXT_BUDGET, type ChangeContext } from "./change-context.ts";
 import { ATLAS_GATES, gateUse, type GateReport } from "./gates.ts";
@@ -40,6 +41,9 @@ export const CHECKOUT_READ_EFFECTS: Effects = Object.freeze({ reads: Object.free
 
 /** The effects of `atlas.issuePlan`: it reads the catalog or a checkout, and the issues of GitHub. It changes nothing. */
 export const ISSUE_PLAN_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
+
+/** The effects of `atlas.issueSync`: it writes the issues of one repository. A second call makes no second issue of a finding, but it can make the issue of a finding that waits. */
+export const ISSUE_SYNC_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze(["network"]), idempotent: false, destructive: false });
 
 /** The effects of `atlas.apiKinds`, `atlas.apiNames` and `atlas.ratchetUse`: they read files of public repositories on GitHub. */
 export const NETWORK_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
@@ -456,15 +460,19 @@ const IssueSteps: z.ZodType<IssueStep> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("close"), key: z.string(), number: z.number(), body: z.string(), reason: z.enum(["completed", "not planned"]), comment: z.string() }),
 ]);
 
-const IssuePlanOutput: z.ZodType<IssueDryRun> = z.object({
+const issuePlanFields = {
   repo: z.string(),
   commit: z.string(),
   findings: z.number(),
-  steps: z.array(IssueSteps).describe(`The steps that bring the issues in step with the findings. The tool does not do them. It reads at most ${ISSUES_READ_LIMIT} issues`),
+  steps: z.array(IssueSteps).describe(`The steps that bring the issues in step with the findings. atlas.issuePlan does not do them, and atlas.issueSync does. The tool reads at most ${ISSUES_READ_LIMIT} issues`),
   waiting: z.number().describe("The findings with no issue that the limit leaves out"),
   noRead: z.array(z.number()).describe("The open issues of a file that the parser did not read. They stay as they are"),
   precision: z.array(z.object({ kind: z.string(), right: z.number(), judged: z.number(), precision: z.number().nullable(), low: z.number().nullable() })).describe("The verdicts of the owner on each kind of finding"),
-});
+};
+
+const IssuePlanOutput: z.ZodType<IssueDryRun> = z.object(issuePlanFields);
+
+const IssueSyncOutput: z.ZodType<IssuesResult> = z.object({ ...issuePlanFields, applied: z.boolean(), created: z.array(z.string()).describe("The address of each new issue") });
 
 const RatchetInput = z.object({
   path: z.string().min(1).describe("The absolute path of a checkout of the repository"),
@@ -569,6 +577,8 @@ const RatchetUseOutput: z.ZodType<RatchetUseReport> = z.object({
 export interface AtlasToolsOptions {
   /** A catalog that the tools can write. With it, the package has `atlas.rescan`. */
   readonly writable?: Catalog | undefined;
+  /** With true, the package has `atlas.issueSync`, which writes the issues of a repository on GitHub. */
+  readonly writeIssues?: boolean | undefined;
   /** The call of the GitHub CLI. The default is `gh`. */
   readonly github?: GhCall | undefined;
 }
@@ -576,6 +586,25 @@ export interface AtlasToolsOptions {
 /** This function gives the package of the tools over the catalog that `q` reads. */
 export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): PackageDefinition {
   const writable = options.writable;
+  const readFindings = async (slug: string, path: string | undefined): Promise<FindingsRead | null> => {
+    const [owner = "", repo = ""] = slug.split("/");
+    return path === undefined ? await findingsOfRepo(q, repo, owner) : await scanFindings(path, owner, repo);
+  };
+  const issueSync =
+    options.writeIssues !== true
+      ? []
+      : [
+          createProcedure()
+            .path(["atlas", "issueSync"])
+            .input(IssuePlanInput)
+            .output(IssueSyncOutput)
+            .meta(meta("Bring the GitHub issues of one repository in step with its findings: make, update, open again and close. It writes on GitHub, so read atlas.issuePlan first", ISSUE_SYNC_EFFECTS))
+            .handler(async (input) => {
+              if (input.path !== undefined) checkOrigin(input.path, input.repo);
+              return await syncIssues(input.repo, await readFindings(input.repo, input.path), { limit: input.limit, apply: true, call: options.github });
+            })
+            .build(),
+        ];
   const rescan =
     writable === undefined
       ? []
@@ -590,6 +619,7 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
         ];
   return definePackage("codeatlas", [
     ...rescan,
+    ...issueSync,
     createProcedure()
       .path(["atlas", "repos"])
       .input(z.object({}))
@@ -685,11 +715,7 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .input(IssuePlanInput)
       .output(IssuePlanOutput)
       .meta(meta("Plan the GitHub issues of the findings of one repository, and write nothing: the issues to make, to update and to close", ISSUE_PLAN_EFFECTS))
-      .handler(async (input) => {
-        const [owner = "", repo = ""] = input.repo.split("/");
-        const read = input.path === undefined ? await findingsOfRepo(q, repo, owner) : await scanFindings(input.path, owner, repo);
-        return planOfFindings(input.repo, read, input.limit, options.github);
-      })
+      .handler(async (input) => planOfFindings(input.repo, await readFindings(input.repo, input.path), input.limit, options.github))
       .build(),
     createProcedure()
       .path(["atlas", "ratchet"])

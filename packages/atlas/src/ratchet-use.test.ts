@@ -176,7 +176,7 @@ describe("ratchetUse", () => {
   it("answers as the procedure atlas.ratchetUse", async () => {
     const db = new Catalog(":memory:");
     try {
-      const tools = atlasTools(queryOf(db), { github: async (args) => await github("", args.includes("after=next") ? { after: "next" } : {}) });
+      const tools = atlasTools(queryOf(db.db), { github: async (args) => await github("", args.includes("after=next") ? { after: "next" } : {}) });
       const answer = await callerOf(tools.module)(["atlas", "ratchetUse"], {});
       expect(answer).toMatchObject({ gated: 4, requiring: 2 });
       expect(answer).not.toHaveProperty("repos");

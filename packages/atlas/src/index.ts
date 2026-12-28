@@ -185,7 +185,8 @@ export { COPIED_KIND, COPIED_LIMIT, copiedFindings } from "./copied-findings.ts"
 export { PLANNED_STEPS_METRIC, PLAN_DURATION_METRIC, planOfFindings, scanFindings } from "./issue-plan.ts";
 export type { IssueDryRun } from "./issue-plan.ts";
 export { issuesMarkdown } from "./issues-cli.ts";
-export type { IssuesResult } from "./issues-cli.ts";
+export { syncIssues } from "./issue-sync.ts";
+export type { IssuesResult, SyncOptions } from "./issue-sync.ts";
 export { CI_BASE_VARIABLE, commitBefore, defaultBase } from "./ratchet-base.ts";
 export type { GitCall } from "./ratchet-base.ts";
 export { RATCHET_CHECKS_METRIC, RATCHET_DIMENSIONS, RATCHET_DURATION_METRIC, RATCHET_LIMITS, RATCHET_VERSION, allowancesOf, blobsOf, changedFilesOf, compareRatchet, crossedOf, earlierForms, functionsOfSource, ratchet, ratchetAnnotations, ratchetMarkdown, ratchetVerdict } from "./ratchet.ts";
@@ -195,7 +196,7 @@ export { HISTORY_CHANGES, HISTORY_CHANGES_METRIC, HISTORY_DURATION_METRIC, HISTO
 export type { HistoryBreak, HistoryNoRead, HistoryRepo, HistoryRule, HistoryShare, LimitShare, RatchetHistory, RatchetHistoryOptions } from "./ratchet-history.ts";
 export { SUMMARY_CHECK, ratchetPatch } from "./ratchet-patch.ts";
 export { RATCHET_STATES, RATCHET_USE_METRIC, gatesOfOwner, gatesOfOwners, ratchetJobsOf, ratchetUse, ratchetUseMarkdown, ratchetUseOf, ratchetUserOf, requiredChecks, workflowOfCheck } from "./ratchet-use.ts";
-export type { GatesRead, RatchetJob, RatchetState, RatchetUseRead, RatchetUseReport, RatchetUser, RepoGates, WorkflowText } from "./ratchet-use.ts";
+export type { GatesRead, RatchetJob, RatchetState, RatchetUseRead, RatchetUseReport, RatchetUser, RepoGates, RepositoryRuleset, WorkflowText } from "./ratchet-use.ts";
 export type { ChangedFile, RatchetAllowance, RatchetComparison, RatchetDimension, RatchetFunction, RatchetOptions, RatchetReport, RatchetRow, RatchetUnread, RatchetValues, RatchetVerdict } from "./ratchet.ts";
 export { repoOfRemote, rescanRepo, scanRepoInto } from "./rescan.ts";
 export type { RepoScanResult, RescanResult } from "./rescan.ts";

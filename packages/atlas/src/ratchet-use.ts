@@ -191,7 +191,16 @@ export function ratchetUserOf(facts: RepoGates): RatchetUser {
 
 const Blob = z.object({ text: z.string().nullish(), isTruncated: z.boolean().nullish() }).nullish();
 const Tree = z.object({ entries: z.array(z.object({ name: z.string(), type: z.string(), object: Blob })).nullish() }).nullish();
-const Ruleset = z.object({
+/** A ruleset of a repository, as the GraphQL API gives it. */
+export interface RepositoryRuleset {
+  readonly name: string;
+  readonly enforcement: string;
+  readonly target?: string | null | undefined;
+  readonly conditions?: { readonly refName?: { readonly include: readonly string[]; readonly exclude: readonly string[] } | null | undefined } | null | undefined;
+  readonly rules: { readonly nodes: readonly { readonly parameters?: { readonly requiredStatusChecks?: readonly { readonly context: string }[] | undefined } | null | undefined }[] };
+}
+
+const Ruleset: z.ZodType<RepositoryRuleset> = z.object({
   name: z.string(),
   enforcement: z.string(),
   target: z.string().nullish(),
@@ -244,7 +253,7 @@ function namesBranch(patterns: readonly string[], branch: string): boolean {
 }
 
 /** This function gives the checks of the ruleset of the default branch, from the active rulesets. */
-export function requiredChecks(rulesets: readonly z.infer<typeof Ruleset>[], branch: string): string[] {
+export function requiredChecks(rulesets: readonly RepositoryRuleset[], branch: string): string[] {
   const checks = rulesets
     .filter(({ enforcement, target, conditions }) => enforcement === "ACTIVE" && target === "BRANCH" && namesBranch(conditions?.refName?.include ?? [], branch) && !namesBranch(conditions?.refName?.exclude ?? [], branch))
     .flatMap((ruleset) => ruleset.rules.nodes.flatMap((rule) => rule.parameters?.requiredStatusChecks ?? []));

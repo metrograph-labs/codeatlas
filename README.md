@@ -88,6 +88,9 @@ The rules of the issues:
 - The output has the precision of each kind of finding: the verdicts fix and fine count as right.
 - With no snapshot of the repository in the catalog, the command stops, and no issue closes.
 - An issue of a file that did not parse stays as it is, because no read is not a fix.
+- The read of the issues does not use the search of GitHub, because its index can miss an issue of the last run. When GitHub gives only a part of the issues, the command stops.
+- The command sends a new issue one time only. After a fault, it reads the issues again to find the key. Thus a fault does not make a second issue.
+- The label `atlas` stays on each issue. Without this label, the command does not find the issue, and it makes a new one.
 - The text of an issue names only its own repository. A copy in another repository is not a finding.
 
 With `--root`, the command scans one clean checkout and needs no catalog. Thus a repository keeps its own issues in step in its own CI. It uses its own token, and no personal token. The action `metrograph-labs/codeatlas/.github/actions/findings` does this. Without `apply: "true"`, it only shows the steps in the summary of the job. With it, the step stops on each branch that is not the default branch.
@@ -198,7 +201,7 @@ On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the
 
 ## Tools for agents
 
-An agent can ask the catalog in place of reading the code again. The tools change nothing, except `atlas.rescan`. Most of them read the catalog.
+An agent can ask the catalog in place of reading the code again. The tools change nothing, except `atlas.rescan` and `atlas.issueSync`. Most of them read the catalog.
 
 | Tool | Answer |
 | --- | --- |
@@ -216,6 +219,7 @@ An agent can ask the catalog in place of reading the code again. The tools chang
 | `atlas.apiKinds` | The public API of each home package by kind, with the share that a procedure reaches. It reads GitHub, not the catalog. |
 | `atlas.apiNames` | Each declaration of the public API of one home package, with its procedure or the reason to leave it out. |
 | `atlas.issuePlan` | The dry run of the issues of one repository, from the catalog or a checkout. It reads GitHub and writes nothing. |
+| `atlas.issueSync` | The same plan, and then its steps on GitHub: it makes, changes, opens and closes the issues of one repository. |
 | `atlas.ratchet` | The ratchet of a change in a local checkout, before its pull request. It does not read the catalog. |
 | `atlas.changeContext` | The callers and the callees of each changed function in a local checkout, as text for a review. It does not read the catalog. |
 | `atlas.ratchetHistory` | The replay of the ratchet on the last changes of local checkouts, with the share of each rule and each limit. |
@@ -233,6 +237,8 @@ node packages/atlas/src/cli.ts tool find '{"name":"median"}' --db catalog.sqlite
 ```
 
 The server has `atlas.rescan` only with `--write`, because that tool writes the catalog. The repository must be in the catalog already, and the remote `origin` of the clone must have its name. Thus a rescan cannot add a repository. The stamp check and the content of new pins wait for the next catalog run.
+
+The server has `atlas.issueSync` only with `--write-issues`, because that tool writes on GitHub. The remote `origin` of a checkout must be the repository of the issues. Thus no issue shows the code of another repository.
 
 To add the tools to Claude Code, start `claude mcp add codeatlas -- node <repo>/packages/atlas/src/cli.ts mcp --db <catalog.sqlite>`.
 

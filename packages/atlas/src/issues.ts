@@ -8,14 +8,19 @@
  * `planIssues` is a pure function. `issuesOf` and `applyIssues` are the only parts that call GitHub.
  */
 import { wilson } from "@mark1russell7/rigor-statistics";
-import { SpanStatusCode, metrics, trace } from "@opentelemetry/api";
+import { diagnostics } from "@mark1russell7/otel-ts/log";
+import { metrics } from "@opentelemetry/api";
 import * as z from "zod";
 import { copiedFindings } from "./copied-findings.ts";
 import { codeIndex, type CodeIndex } from "./dimensions.ts";
 import type { Finding, FindingSpot } from "./finding.ts";
-import { ATLAS_SCOPE, gh, type GhCall } from "./gh.ts";
+import { ATLAS_SCOPE, gh, GhError, type GhCall } from "./gh.ts";
+import { graphqlOf, type GraphqlCall } from "./pulls.ts";
 import type { CatalogQuery } from "./query.ts";
 import { RATCHET_LIMITS } from "./ratchet.ts";
+import { spanOf } from "./span.ts";
+
+const diagnostic = diagnostics(ATLAS_SCOPE);
 
 /** The label of each issue of the atlas. The reader of the issues asks for this label. */
 export const ISSUE_LABEL: string = "atlas";
@@ -36,9 +41,13 @@ export const ISSUES_READ_LIMIT: number = 1000;
 /** The metric that counts the steps on the issues, by the kind of the step. */
 export const ISSUE_STEPS_METRIC: string = "codeatlas.issues.steps";
 
-/** One issue of GitHub, as `gh issue list` gives it. */
+/** The metric of the duration of the steps of one run, in seconds, by the outcome. */
+export const ISSUE_APPLY_DURATION_METRIC: string = "codeatlas.issues.apply.duration";
+
+/** One issue of GitHub with the label of the atlas. */
 export interface AtlasIssue {
   readonly number: number;
+  readonly url: string;
   readonly open: boolean;
   readonly title: string;
   readonly body: string;
@@ -254,14 +263,56 @@ export function findingPrecision(issues: readonly AtlasIssue[]): FindingPrecisio
     .map(([kind, { right, judged }]) => ({ kind, right, judged, precision: judged === 0 ? null : right / judged, low: judged === 0 ? null : wilson(right, judged).low }));
 }
 
-const IssueList = z.array(z.object({ number: z.number(), state: z.string(), title: z.string(), body: z.string(), labels: z.array(z.object({ name: z.string() })) }));
+/** The issues of one page of the GraphQL API. */
+const ISSUE_PAGE = 100;
 
-/** This function reads the issues of the atlas in a repository, the closed ones too. */
+/** The issues with the label, the closed ones too. The query does not use the search API: its index can miss an issue of the last run. */
+const ISSUES_QUERY = `query AtlasIssues($owner: String!, $name: String!, $label: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    hasIssuesEnabled
+    issues(labels: [$label], first: ${ISSUE_PAGE}, after: $after, orderBy: { field: CREATED_AT, direction: ASC }) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      nodes { number url state title body labels(first: 100) { nodes { name } } }
+    }
+  }
+}`;
+
+const IssuePage = z.object({
+  totalCount: z.number(),
+  pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+  nodes: z.array(z.object({ number: z.number(), url: z.string(), state: z.string(), title: z.string(), body: z.string(), labels: z.object({ nodes: z.array(z.object({ name: z.string() })) }) })),
+});
+type IssuePage = z.infer<typeof IssuePage>;
+const IssueReply = z.object({
+  errors: z.array(z.object({ message: z.string() })).optional(),
+  data: z.object({ repository: z.object({ hasIssuesEnabled: z.boolean(), issues: IssuePage }).nullable() }).nullish(),
+});
+
+/** This function reads one page of the issues. A part of a read is not a read, because a missing key makes a second issue. */
+async function issuePage(slug: string, after: string | null, call: GraphqlCall): Promise<IssuePage> {
+  const [owner = "", name = ""] = slug.split("/");
+  const { errors = [], data } = IssueReply.parse(JSON.parse(await call(ISSUES_QUERY, { owner, name, label: ISSUE_LABEL, ...(after === null ? {} : { after }) })));
+  if (errors.length > 0) throw new Error(errors.map((error) => error.message).join(" "));
+  if (data?.repository == null) throw new Error(`GitHub gave no repository ${slug}.`);
+  if (!data.repository.hasIssuesEnabled) throw new Error(`The repository ${slug} has no issues: its owner turned them off.`);
+  const page = data.repository.issues;
+  if (page.totalCount >= ISSUES_READ_LIMIT) throw new Error(`${slug} has ${ISSUES_READ_LIMIT} issues of the atlas or more, so the read is not complete.`);
+  if (page.pageInfo.hasNextPage && page.pageInfo.endCursor === null) throw new Error("A page has no cursor of the next page.");
+  return page;
+}
+
+/** This function reads the issues of the atlas in a repository, the closed ones too. It throws when it does not get each issue. */
 export async function issuesOf(slug: string, call: GhCall = gh): Promise<AtlasIssue[]> {
-  const output = await call(["issue", "list", "--repo", slug, "--label", ISSUE_LABEL, "--state", "all", "--limit", String(ISSUES_READ_LIMIT), "--json", "number,state,title,body,labels"]);
-  const issues = IssueList.parse(JSON.parse(output));
-  if (issues.length >= ISSUES_READ_LIMIT) throw new Error(`${slug} has ${ISSUES_READ_LIMIT} issues of the atlas or more, so the read is not complete.`);
-  return issues.map((issue) => ({ number: issue.number, open: issue.state.toUpperCase() === "OPEN", title: issue.title, body: issue.body, labels: issue.labels.map((label) => label.name) }));
+  const issues = new Map<number, AtlasIssue>();
+  let page = await issuePage(slug, null, graphqlOf(call));
+  for (;;) {
+    for (const { number, url, state, title, body, labels } of page.nodes) issues.set(number, { number, url, open: state === "OPEN", title, body, labels: labels.nodes.map((label) => label.name) });
+    if (!page.pageInfo.hasNextPage) break;
+    page = await issuePage(slug, page.pageInfo.endCursor, graphqlOf(call));
+  }
+  if (issues.size < page.totalCount) throw new Error(`The pages have ${issues.size} of ${page.totalCount} issues of ${slug}.`);
+  return [...issues.values()];
 }
 
 /** This function gives the calls of the GitHub CLI for one step. */
@@ -288,33 +339,57 @@ const LABELS: readonly (readonly [name: string, color: string, description: stri
 ];
 
 /**
+ * This function makes one issue and gives its address. The call has one try: a fault can come after GitHub made the issue,
+ * and a second call then makes a second issue. After such a fault, the function reads the issues again to find the key.
+ */
+async function createIssue(slug: string, key: string, args: readonly string[], call: GhCall): Promise<string> {
+  try {
+    return (await call(args, { tries: 1 })).trim();
+  } catch (error) {
+    if (!(error instanceof GhError) || !error.transient) throw error;
+    const made = (await issuesOf(slug, call)).find((issue) => markOfBody(issue.body)?.key === key);
+    diagnostic.warn(`GitHub gave no clear answer to a new issue. ${made === undefined ? "The issue is not there, and the next run makes it." : "The issue is there."}`, { "codeatlas.issues.made": made !== undefined, "error.type": error.status === null ? "transient" : String(error.status) });
+    if (made === undefined) throw error;
+    return made.url;
+  }
+}
+
+/** This function does one step on GitHub. It gives the address of a new issue, or undefined for each other step. */
+async function applyStep(slug: string, step: IssueStep, call: GhCall): Promise<string | undefined> {
+  const calls = stepCalls(slug, step);
+  if (step.kind === "create") return await createIssue(slug, step.key, calls[0] ?? [], call);
+  for (const args of calls) await call(args);
+  return undefined;
+}
+
+/**
  * This function does the steps on GitHub, one after the other, and gives the address of each new issue. With a new
  * issue, it first makes the labels.
  */
 export async function applyIssues(slug: string, steps: readonly IssueStep[], call: GhCall = gh): Promise<string[]> {
-  const counter = metrics.getMeter(ATLAS_SCOPE).createCounter(ISSUE_STEPS_METRIC, { unit: "{step}", description: "The steps on the issues of the findings." });
-  return await trace.getTracer(ATLAS_SCOPE).startActiveSpan("codeatlas.issues.apply", { attributes: { "codeatlas.issues.steps": steps.length } }, async (span) => {
-    try {
+  const meter = metrics.getMeter(ATLAS_SCOPE);
+  const counter = meter.createCounter(ISSUE_STEPS_METRIC, { unit: "{step}", description: "The steps on the issues of the findings." });
+  const duration = meter.createHistogram(ISSUE_APPLY_DURATION_METRIC, { unit: "s", description: "The duration of the steps on the issues of one repository." });
+  const started = performance.now();
+  let outcome = "failed";
+  try {
+    return await spanOf("codeatlas.issues.apply", async (span) => {
+      span.setAttribute("codeatlas.issues.steps", steps.length);
       if (steps.some((step) => step.kind === "create")) {
         for (const [name, color, description] of LABELS) await call(["label", "create", name, "--repo", slug, "--color", color, "--description", description, "--force"]);
       }
       const created: string[] = [];
       for (const step of steps) {
-        for (const args of stepCalls(slug, step)) {
-          const output = await call(args);
-          if (step.kind === "create") created.push(output.trim());
-        }
+        const url = await applyStep(slug, step, call);
+        if (url !== undefined) created.push(url);
         counter.add(1, { "codeatlas.issues.step": step.kind });
       }
+      outcome = "ok";
       return created;
-    } catch (error) {
-      span.setAttribute("error.type", error instanceof Error ? error.name : "_OTHER");
-      span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : String(error) });
-      throw error;
-    } finally {
-      span.end();
-    }
-  });
+    });
+  } finally {
+    duration.record((performance.now() - started) / 1000, { "codeatlas.issues.outcome": outcome });
+  }
 }
 
 /** This function takes the first item of each list, then the second of each list, to the end of the longest list. */
