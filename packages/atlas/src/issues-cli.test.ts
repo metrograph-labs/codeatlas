@@ -89,7 +89,7 @@ describe("the command issues with a checkout", () => {
 describe("the actions of the atlas", () => {
   it("findings: writes the issues of its own repository and gives their addresses", () => {
     const github = falseGh();
-    const env = { GITHUB_WORKSPACE: repos.with({ "src/a.ts": flat("f", 20) }), GITHUB_REPOSITORY: "o/r", LIMIT: "1" };
+    const env = { GITHUB_WORKSPACE: repos.origin(repos.with({ "src/a.ts": flat("f", 20) }), "o/r"), GITHUB_REPOSITORY: "o/r", LIMIT: "1" };
     expect(startStep(scriptOf("findings", "Issues of the findings"), github.bin, { ...env, APPLY: "false" })).toMatchObject({ status: 0, output: "created=\n" });
     expect(github.calls()).toEqual(["api graphql"]);
     const applied = startStep(scriptOf("findings", "Issues of the findings"), github.bin, { ...env, APPLY: "true" });

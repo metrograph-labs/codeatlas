@@ -163,13 +163,13 @@ describe("ratchetUse", () => {
     capture.register();
     try {
       await ratchetUse(["acme"], github);
-      const names = async (): Promise<string[]> => (await capture.metricPoints()).map((point) => point.name);
+      const first = await capture.metricPoints();
       // A read with a missing part has no gauge: its 0 is not a count
-      expect([(await names()).includes(RATCHET_USE_METRIC), (await names()).includes(RATCHET_USE_DURATION_METRIC)]).toEqual([false, true]);
+      expect([RATCHET_USE_METRIC, RATCHET_USE_DURATION_METRIC].map((name) => first.some((point) => point.name === name))).toEqual([false, true]);
       await ratchetUse(["acme"], async () => reply([node("app", ci()), node("tool", NONE)]));
       const span = (await capture.spans()).find((one) => one.name === "codeatlas.ratchet.use");
       expect(span?.attributes).toMatchObject({ "codeatlas.ratchet.use.gated": 2, "codeatlas.ratchet.use.requiring": 1, "codeatlas.ratchet.use.unread": 2 });
-      const all = await capture.metricPoints();
+      const all = [...first, ...(await capture.metricPoints())];
       expect(new Set(all.filter((point) => point.name === RATCHET_USE_DURATION_METRIC).map((point) => point.attributes["codeatlas.ratchet.use.outcome"]))).toEqual(new Set(["no-read", "ok"]));
       const points = all.filter((point) => point.name === RATCHET_USE_METRIC);
       expect(points.map((point) => point.attributes["codeatlas.ratchet.state"])).toEqual(["required", "enforced", "shown", "none"]);
