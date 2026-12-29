@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { callerOf } from "@procedures/client";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { queryOf } from "./query.ts";
 import { brokenRules, HISTORY_CHANGES_METRIC, HISTORY_DURATION_METRIC, HISTORY_LIMITS, HISTORY_MIN_COMPARED, HISTORY_RULES, ratchetHistory, ratchetHistoryMarkdown, shareOf, type RatchetHistory } from "./ratchet-history.ts";
@@ -33,9 +33,9 @@ function history(): string {
 const fn = (name: string, cognitive: number, cyclomatic: number, depth: number): RatchetFunction => ({ path: "a.ts", name, line: 1, values: { cognitive, cyclomatic, depth }, hash: name });
 
 describe("brokenRules", () => {
-  it("is empty exactly when the ratchet passes, and the rules of all dimensions are the rules of each one", () => {
+  it("is empty exactly when the ratchet passes, and the rules of all dimensions are the rules of each one", async () => {
     const functions = fc.uniqueArray(fc.record({ name: fc.constantFrom("a", "b", "c", "d"), cognitive: fc.nat(30), cyclomatic: fc.nat(30), depth: fc.nat(8) }), { selector: (f) => f.name }).map((list) => list.map((f) => fn(f.name, f.cognitive, f.cyclomatic, f.depth)));
-    fc.assert(
+    await fc.assert(
       fc.property(functions, functions, (before, after) => {
         const comparison = compareRatchet(before, after);
         const rules = brokenRules(comparison);

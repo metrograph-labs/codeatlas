@@ -1,6 +1,6 @@
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { callerOf } from "@procedures/client";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
 import type { Finding } from "./finding.ts";
@@ -90,10 +90,10 @@ describe("planIssues", () => {
     expect(planIssues([], [issue(1, finding("f"), { body: "I found a bug" })], place).steps).toEqual([]);
   });
 
-  it("is in step after its own steps, and has one open issue at most for each finding", () => {
+  it("is in step after its own steps, and has one open issue at most for each finding", async () => {
     const names = fc.subarray(["a", "b", "c", "d"]);
     const round = fc.record({ names, value: fc.integer({ min: 16, max: 30 }), limit: fc.nat(3) });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(round, { maxLength: 6 }), (rounds) => {
         let issues: AtlasIssue[] = [];
         for (const { names: list, value, limit } of rounds) {

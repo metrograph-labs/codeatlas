@@ -6,7 +6,7 @@ import { SpanStatusCode, context } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import type { CommandResult } from "@procedures/shell/command";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { clonePublic, cloneStop } from "./clone.ts";
 import { GIT_DURATION_METRIC, GIT_TRIES_METRIC, GitError, gitClone, gitFault, type GitCloneOptions } from "./git-clone.ts";
@@ -150,8 +150,8 @@ describe("gitFault", () => {
     }
   });
 
-  it("decides by the status for each status, with each text around it", () => {
-    fc.assert(
+  it("decides by the status for each status, with each text around it", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 100, max: 599 }), fc.constantFrom("Connection reset by peer", "early EOF", ""), (status, words) => {
         expect(gitFault(`fatal: unable to access 'x': The requested URL returned error: ${status} ${words}`)).toEqual({ status, transient: status >= 500 || status === 429 });
       }),

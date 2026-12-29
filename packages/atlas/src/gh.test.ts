@@ -5,7 +5,7 @@ import { SpanStatusCode, context } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import type { CommandResult } from "@procedures/shell/command";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { publicNames } from "./clone.ts";
 import { GH_DURATION_METRIC, GH_TRIES, GH_TRIES_METRIC, GhError, gh, ghCommand, ghFault, type GhOptions } from "./gh.ts";
@@ -90,8 +90,8 @@ describe("ghFault", () => {
     }
   });
 
-  it("decides by the status for each status, with each text around it", () => {
-    fc.assert(
+  it("decides by the status for each status, with each text around it", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 100, max: 599 }), fc.constantFrom("timeout", "connection reset", "Not Found", ""), (status, words) => {
         expect(ghFault(`gh: ${words} (HTTP ${status})`)).toEqual({ status, transient: status >= 500 });
       }),
