@@ -1,0 +1,47 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1b554da..2d95fbc 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,14 +1,17 @@
+ # The guard test of the workflows of this repository, the typecheck and the conventions check, on each pull request.
++# A push to main starts the same steps, and it keeps the function report of the tests.
+ name: CI
+ 
+ on:
++  push:
++    branches: [main]
+   pull_request:
+   workflow_dispatch:
+ 
+ permissions: {}
+ 
+ concurrency:
+-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
++  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.ref || github.sha }}
+   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+ 
+ jobs:
+@@ -44,3 +47,10 @@ jobs:
+       # Each rule of @mark1russell7/conventions, with the settings in package.json
+       - name: Conventions check
+         run: pnpm check:conventions
++
++      # The function report of the tests on main, as the artifact coverage. A failure gives a warning.
++      - name: Coverage
++        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
++        uses: mark1russell7/template/.github/actions/coverage@d36f86a31d405049591addf92d7fdc0384cfbaaf # main
++        with:
++          strict: "false"
+diff --git a/README.md b/README.md
+index bf42680..6ebf6f4 100644
+--- a/README.md
++++ b/README.md
+@@ -21,7 +21,7 @@ This repository holds the workflows that the gate tests of [runner-dispatch](htt
+ | `fork-probe.yml` | `pull_request` | Its job asks for a runner only on a pull request from a fork. |
+ | `t4-target.yml` | `pull_request_target` | Its job asks for a runner. It has no checkout, no secret and the permissions `{}`. |
+ | `t4-run.yml` | `workflow_run` | Its job asks for a runner after a run of `fork-probe.yml`. It has the same limits. |
+-| `ci.yml` | `pull_request` | It starts the typecheck, the guard test and the conventions check. |
++| `ci.yml` | `pull_request`, a push to `main` | It starts the typecheck, the guard test and the conventions check. On `main`, it keeps the function report of the tests. |
+ 
+ Each workflow and each job of the tests has the permissions `{}`. Each action has a pin to a commit.
+ 
