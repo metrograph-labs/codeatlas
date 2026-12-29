@@ -306,6 +306,20 @@ var request = () => new global.XMLHttpRequest();
     expect(members("const window = {}; const root = window; root.fetch(1);")).toEqual([]);
   });
 
+  it.each([
+    ["a constant", "const root = window; root.fetch(1);", "const root = settings; root.fetch(1);"],
+    ["a logical or", "var root = self || window; root.fetch(1);", "var root = self || settings; root.fetch(1);"],
+    ["a conditional", "var root = test ? window : self; root.fetch(1);", "var root = test ? window : settings; root.fetch(1);"],
+    ["the argument of a function that the code calls in place", "(function (root) { root.fetch(1); })(window);", "(function (root) { root.fetch(1); })(settings);"],
+    ["the place of an argument", "(function (a, root) { root.fetch(a); })(1, window);", "(function (a, root) { root.fetch(a); })(window, 1);"],
+    ["a parameter with a second value", "(function (root) { root = self; root.fetch(1); })(window);", "(function (root) { root = settings; root.fetch(1); })(window);"],
+    ["two assignments", "let root = window; root = self; root.fetch(1);", "let root = window; root = settings; root.fetch(1);"],
+  ])("follows %s to the global object, and not to another value", (_form, hit, miss) => {
+    const members = (text: string): string[] => names(text, "lib/x.js").filter((one) => one.startsWith("fetch "));
+    expect(members(hit)).toEqual(["fetch call"]);
+    expect(members(miss)).toEqual([]);
+  });
+
   it("does not give a name that a parameter, a pattern or a catch clause binds", () => {
     const text = `
 function load(fetch: (u: string) => unknown) { return fetch("a"); }
