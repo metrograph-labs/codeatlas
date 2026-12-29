@@ -309,13 +309,18 @@ var request = () => new global.XMLHttpRequest();
   it.each([
     ["a constant", "const root = window; root.fetch(1);", "const root = settings; root.fetch(1);"],
     ["a logical or", "var root = self || window; root.fetch(1);", "var root = self || settings; root.fetch(1);"],
+    ["a logical and", "var root = test && window; root.fetch(1);", "var root = test && settings; root.fetch(1);"],
+    ["a nullish operator", "var root = globalThis ?? self; root.fetch(1);", "var root = globalThis ?? settings; root.fetch(1);"],
+    ["an assignment with an operator", "let root = window; root ||= self; root.fetch(1);", "let root = window; root ||= settings; root.fetch(1);"],
+    ["a cast", "const root = globalThis as any; root.fetch(1);", "const root = settings as any; root.fetch(1);"],
+    ["the old text of the global object", 'var root = Function("return this")(); root.fetch(1);', 'var root = Function("return settings")(); root.fetch(1);'],
     ["a conditional", "var root = test ? window : self; root.fetch(1);", "var root = test ? window : settings; root.fetch(1);"],
     ["the argument of a function that the code calls in place", "(function (root) { root.fetch(1); })(window);", "(function (root) { root.fetch(1); })(settings);"],
     ["the place of an argument", "(function (a, root) { root.fetch(a); })(1, window);", "(function (a, root) { root.fetch(a); })(window, 1);"],
     ["a parameter with a second value", "(function (root) { root = self; root.fetch(1); })(window);", "(function (root) { root = settings; root.fetch(1); })(window);"],
     ["two assignments", "let root = window; root = self; root.fetch(1);", "let root = window; root = settings; root.fetch(1);"],
   ])("follows %s to the global object, and not to another value", (_form, hit, miss) => {
-    const members = (text: string): string[] => names(text, "lib/x.js").filter((one) => one.startsWith("fetch "));
+    const members = (text: string): string[] => names(text).filter((one) => one.startsWith("fetch "));
     expect(members(hit)).toEqual(["fetch call"]);
     expect(members(miss)).toEqual([]);
   });
