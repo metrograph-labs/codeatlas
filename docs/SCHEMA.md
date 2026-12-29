@@ -292,7 +292,7 @@ The report also gives the cause of each repository with no function report. The 
 | `summary-only` | A coverage run exists, but it has no `coverage-final.json`. The Vitest reporter `json` is not set. |
 | `no-shared-ci` | No workflow pins the shared CI `reusable-ci.yml` of the template. |
 | `old-ci` | The pinned `reusable-ci.yml` is not the file on `main` of the template. The template sync moves the pin. |
-| `no-artifact` | The CI of `main` gave no artifact. The run failed, did not end, or its artifact expired. |
+| `no-artifact` | The CI of `main` gave no artifact. The run failed or did not end, no push to `main` starts the job `coverage`, or its artifact expired. |
 
 ### `pull_run` and `open_pull`
 

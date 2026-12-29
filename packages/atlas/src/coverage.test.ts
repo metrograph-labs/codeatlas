@@ -195,6 +195,7 @@ describe("coverageGaps", () => {
     const markdown = coverageGapsMarkdown(gaps);
     expect(markdown).toContain("| `old-ci` | `old` (`oldest`) | Merge the sync of the template. It moves the pin of the shared CI. |");
     expect(markdown).toContain("| `no-code` | `docs` | None. The repository has no code, so it does not need a report. |");
+    expect(markdown).toContain("| `no-artifact` | `fresh` | Read the last CI run of `main`. If no run has the job `coverage`, start that job for a push to `main`. |");
     expect(markdown.indexOf("`no-code`")).toBeLessThan(markdown.indexOf("`no-tests`"));
     expect(markdown.indexOf("`no-tests`")).toBeLessThan(markdown.indexOf("`no-artifact`"));
     expect(coverageGapsMarkdown([])).toBe("");

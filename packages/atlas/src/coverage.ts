@@ -331,7 +331,8 @@ const SHARED_CI = ".github/workflows/reusable-ci.yml";
  * - `summary-only`: the artifact has no `coverage-final.json`. The reporter `json` of Vitest is not set.
  * - `no-shared-ci`: no workflow uses the shared CI of the template, and no artifact `coverage` is on `main`.
  * - `old-ci`: the pinned shared CI is not the one on `main` of the template. The sync of the template moves the pin.
- * - `no-artifact`: the CI of `main` gave no artifact. The run failed, did not end, or its artifact expired.
+ * - `no-artifact`: the CI of `main` gave no artifact. The run failed or did not end, no push to `main` starts the job `coverage`, or its
+ *   artifact expired.
  */
 export type CoverageCause = "no-code" | "no-tests" | "no-coverage-v8" | "summary-only" | "no-shared-ci" | "old-ci" | "no-artifact";
 
@@ -381,7 +382,7 @@ const NEXT_STEP: Readonly<Record<CoverageCause, string>> = {
   "summary-only": "Add the reporter `json` to the coverage of Vitest.",
   "no-shared-ci": "Use the shared CI of the template, or upload an artifact `coverage` on `main`.",
   "old-ci": "Merge the sync of the template. It moves the pin of the shared CI.",
-  "no-artifact": "Read the last CI run of `main`.",
+  "no-artifact": "Read the last CI run of `main`. If no run has the job `coverage`, start that job for a push to `main`.",
 };
 
 /** This function writes the causes of the repositories with no function report as Markdown. */
