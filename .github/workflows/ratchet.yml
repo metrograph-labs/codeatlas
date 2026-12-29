@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       # The pnpm version comes from "packageManager" in package.json
-      - uses: mark1russell7/template/.github/actions/setup-pnpm@9347daa39c940331f40e39677ef6e4fb2546db35 # main
+      - uses: mark1russell7/template/.github/actions/setup-pnpm@5ed5ba9613f48fce4c744bfbbced960d026438ac # main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
