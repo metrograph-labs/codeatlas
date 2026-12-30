@@ -105,7 +105,7 @@ export function pageHtml(script: string, atlas: Atlas, owner: string, line: stri
   <h1>codeatlas</h1>
   <p class="sub">The code that the repositories of ${escapeHtml(owners)} write again and again. The atlas scans each public repository every week.</p>
   ${line}
-  <nav><a href="#homes">Homes</a><a href="#topics">Topics</a><a href="#pairs">Pairs</a><a href="#trend">Trend</a><a href="#levels">Levels</a><a href="#exact">Exact</a><a href="#repos">Repositories</a><a href="#classes">Classes</a><a href="#names">Names</a><a href="#purposes">Purposes</a><a href="#complex">Complex</a><a href="#categories">Categories</a><a href="#markers">Markers</a><a href="data/queries.json">Queries</a><a href="data/atlas.json">Data</a><a href="status/">Status</a><a href="releases/">Releases</a><a href="https://github.com/${escapeHtml(owner)}/codeatlas">Source</a></nav>
+  <nav><a href="#homes">Homes</a><a href="#topics">Topics</a><a href="#pairs">Pairs</a><a href="#trend">Trend</a><a href="#levels">Levels</a><a href="#exact">Exact</a><a href="#repos">Repositories</a><a href="#classes">Classes</a><a href="#names">Names</a><a href="#purposes">Purposes</a><a href="#complex">Complex</a><a href="#categories">Categories</a><a href="#markers">Markers</a><a href="data/queries.json">Queries</a><a href="data/atlas.json">Data</a></nav>
 </header>
 <main id="app" data-owner="${escapeHtml(owner)}"><p class="empty">Loading the atlas.</p></main>
 <script type="module">${script.replace(/<\/script/gi, "<\\/script")}</script>
@@ -129,6 +129,7 @@ const CSS = `
 --s0:#163a66;--s1:#1c5cab;--s2:#256abf;--s3:#3987e5;--s4:#5598e7;--s5:#86b6ef;--s6:#cde2fb;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#121211;--surface:#1a1a19;--surface-2:#262624;--ink:#ecebe6;--ink-2:#b4b3ab;--ink-3:#8b8a83;--line:#33332f;--accent:#3987e5;--flag:#e8964a;
 --s0:#163a66;--s1:#1c5cab;--s2:#256abf;--s3:#3987e5;--s4:#5598e7;--s5:#86b6ef;--s6:#cde2fb;color-scheme:dark}
+:root{--site-bar-bg:var(--bg);--site-bar-rule:var(--line)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 header,main{max-width:1080px;margin:0 auto;padding:0 16px}
