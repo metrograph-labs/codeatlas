@@ -29,6 +29,9 @@ const value = (selector: string): string => ($(selector) as HTMLInputElement | H
 check("the page loads the atlas", await until(() => $$("#classes .card").length > 0, LOAD_MS), text("#app").slice(0, 200));
 const all = classes();
 check("the page counts the classes", all > 0, text("#classes .count"));
+// The script fills #app. The links to the sections are before it in main, so they stay.
+const dead = $$('.intro nav a[href^="#"]').filter((a) => $(a.getAttribute("href") ?? "") === null);
+check("the links to the sections stay, and each one has its section", $$('.intro nav a[href^="#"]').length > 0 && dead.length === 0, dead.map((a) => a.textContent).join(", "));
 check("the page shows the totals", $$(".kpis > *").length >= 3, $$(".kpis > *").length);
 check("the page has the topics", $$(".bar-row").length > 0, $$(".bar-row").length);
 check("the page shows the first 60 classes, and a button for more", $$("#classes .card").length === 60 && $("#classes .more") !== null, $$("#classes .card").length);

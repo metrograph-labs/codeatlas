@@ -134,6 +134,14 @@ describe("the build", () => {
     expect(ownersOfAtlas(old, "o")).toEqual(["o"]);
     expect(pageHtml("", ATLAS, "o", dataLine(undefined, "2026-10-29"))).toContain("The code that the repositories of mark1russell7 and metrograph-labs write again and again.");
   });
+  it("has no bar of its own, and keeps the links out of the part that the script fills", () => {
+    const html = pageHtml("", ATLAS, "o", dataLine(undefined, "2026-10-29"));
+    expect(html).not.toMatch(/<header|role="banner"/);
+    const [main, nav, app] = ["<main>", "<nav ", '<div id="app"'].map((part) => html.indexOf(part));
+    expect(main).toBeGreaterThan(0);
+    expect(nav).toBeGreaterThan(main ?? 0);
+    expect(app).toBeGreaterThan(nav ?? 0);
+  });
   it("inlines the scroll cue of site-pages before the CSS of the page", () => {
     const html = pageHtml("", ATLAS, "o", dataLine(undefined, "2026-10-29"));
     const cue = scrollCueCss();
