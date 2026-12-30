@@ -101,13 +101,15 @@ export function pageHtml(script: string, atlas: Atlas, owner: string, line: stri
 <style>${scrollCueCss()}${CSS}</style>
 </head>
 <body>
-<header>
+<main>
+<div class="intro">
   <h1>codeatlas</h1>
   <p class="sub">The code that the repositories of ${escapeHtml(owners)} write again and again. The atlas scans each public repository every week.</p>
   ${line}
-  <nav><a href="#homes">Homes</a><a href="#topics">Topics</a><a href="#pairs">Pairs</a><a href="#trend">Trend</a><a href="#levels">Levels</a><a href="#exact">Exact</a><a href="#repos">Repositories</a><a href="#classes">Classes</a><a href="#names">Names</a><a href="#purposes">Purposes</a><a href="#complex">Complex</a><a href="#categories">Categories</a><a href="#markers">Markers</a><a href="data/queries.json">Queries</a><a href="data/atlas.json">Data</a></nav>
-</header>
-<main id="app" data-owner="${escapeHtml(owner)}"><p class="empty">Loading the atlas.</p></main>
+  <nav aria-label="Sections and data"><a href="#homes">Homes</a><a href="#topics">Topics</a><a href="#pairs">Pairs</a><a href="#trend">Trend</a><a href="#levels">Levels</a><a href="#exact">Exact</a><a href="#repos">Repositories</a><a href="#classes">Classes</a><a href="#names">Names</a><a href="#purposes">Purposes</a><a href="#complex">Complex</a><a href="#categories">Categories</a><a href="#markers">Markers</a><a href="data/queries.json">Queries</a><a href="data/atlas.json">Data</a></nav>
+</div>
+<div id="app" data-owner="${escapeHtml(owner)}"><p class="empty">Loading the atlas.</p></div>
+</main>
 <script type="module">${script.replace(/<\/script/gi, "<\\/script")}</script>
 </body>
 </html>
@@ -132,13 +134,13 @@ const CSS = `
 :root{--site-bar-bg:var(--bg);--site-bar-rule:var(--line)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-header,main{max-width:1080px;margin:0 auto;padding:0 16px}
-header{padding-top:32px}
+main{max-width:1080px;margin:0 auto;padding:0 16px}
+.intro{padding-top:32px}
 h1{margin:0;font-size:28px;letter-spacing:-.01em}
 .sub{color:var(--ink-2);margin:6px 0 12px;max-width:70ch}
 .data-stamp{color:var(--ink-3);font-size:13px;margin:0 0 12px;max-width:70ch}
-nav{display:flex;flex-wrap:wrap;gap:4px 14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-nav a,a{color:var(--accent);text-decoration:none}
+.intro nav{display:flex;flex-wrap:wrap;gap:4px 14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
 section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;margin:18px 0}
 h2{margin:0;font-size:18px}
