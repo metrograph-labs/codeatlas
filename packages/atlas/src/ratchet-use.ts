@@ -5,6 +5,10 @@
  *
  * A gated package is a package of a public repository that is not a fork and not archived. The default branch of the repository has an
  * active ruleset with a check of the ruleset.
+ *
+ * A job can also call a shared workflow that runs the ratchet. `shared-workflow.ts` reads that workflow at the commit of
+ * the call, so one step in a shared CI counts for each repository that calls it. A call of a workflow of the same
+ * repository counts too.
  */
 import { matchesGlob } from "node:path";
 import { diagnostics } from "@mark1russell7/otel-ts/log";
@@ -16,6 +20,7 @@ import { ATLAS_SCOPE } from "./gh.ts";
 import { LOGINS } from "./owners.ts";
 import { cell } from "./planned.ts";
 import { ghGraphql, type GraphqlCall } from "./pulls.ts";
+import { filled, inputsOf, isSharedCall, sharedTexts } from "./shared-workflow.ts";
 import { spanOf } from "./span.ts";
 
 const diagnostic = diagnostics(ATLAS_SCOPE);
@@ -53,6 +58,8 @@ export interface RepoGates {
   readonly workflows: readonly WorkflowText[];
   /** The script `lint` of the root `package.json`, or an empty text. */
   readonly lint: string;
+  /** The texts of the shared workflows that the jobs call, by the field `uses` of the job. Without it, no call counts. */
+  readonly shared?: ReadonlyMap<string, string>;
 }
 
 /** One job that runs the ratchet. */
@@ -127,14 +134,48 @@ function stepFails(step: Step): boolean {
   return !passesOnFail(step["continue-on-error"]) && !conditional(step.if) && [undefined, null, "fail"].includes(step.with?.["mode"] as string | undefined);
 }
 
+type Run = "fails" | "shows" | undefined;
+
+/** The text of the workflow that a job calls, and the facts that its jobs see. */
+interface CalledWorkflow {
+  readonly text: string;
+  readonly facts: RepoGates;
+}
+
+/** This function gives the workflow that a job calls: a file of the same repository, or a shared workflow. */
+function calledOf(job: Job, facts: RepoGates): CalledWorkflow | undefined {
+  const uses = job.uses ?? "";
+  const own = facts.workflows.find((file) => `./${file.path}` === uses);
+  // A workflow cannot call itself, so its own jobs do not see it
+  if (own !== undefined) return { text: own.text, facts: { ...facts, workflows: facts.workflows.filter((file) => file !== own) } };
+  const text = facts.shared?.get(uses);
+  // The local form of an action in a shared workflow is an action of the caller, so the name of the repository stays empty
+  return text === undefined ? undefined : { text, facts: { ...facts, repo: "", workflows: [], shared: new Map() } };
+}
+
+/**
+ * This function tells how the workflow that a job calls runs the ratchet. A job of that workflow that fails also fails the
+ * caller. A call inside a shared workflow does not count.
+ */
+function calledRun(job: Job, facts: RepoGates): Run {
+  const called = calledOf(job, facts);
+  if (called === undefined) return undefined;
+  const { on, jobs } = Workflow.parse(parseYaml(called.text));
+  const inputs = inputsOf(on, job.with ?? {});
+  const withMode = (step: Step): Step => ({ ...step, with: { ...step.with, mode: filled(step.with?.["mode"], inputs) } });
+  const runs = Object.values(jobs ?? {}).map((one) => runOf({ ...one, steps: (one.steps ?? []).map(withMode) }, called.facts));
+  return runs.find((run) => run === "fails") ?? runs.find((run) => run === "shows");
+}
+
 /** This function tells how a job runs the ratchet, or gives undefined when it does not run it. */
-function runOf(job: Job, facts: RepoGates): "fails" | "shows" | undefined {
+function runOf(job: Job, facts: RepoGates): Run {
   const local = facts.repo === ATLAS_REPO;
   const steps = (job.steps ?? []).filter((step) => RATCHET.test(step.uses ?? "") && (local || !step.uses?.startsWith("./")));
   // The shared CI runs the script lint of the repository, and only the atlas has the ratchet in it
   const shared = local && runsLint(job) && LINT_RATCHET.test(facts.lint);
-  if (steps.length === 0 && !shared) return undefined;
-  const fails = shared || steps.some(stepFails);
+  const called = calledRun(job, facts);
+  if (steps.length === 0 && !shared && called === undefined) return undefined;
+  const fails = shared || called === "fails" || steps.some(stepFails);
   return fails && !passesOnFail(job["continue-on-error"]) && !conditional(job.if) ? "fails" : "shows";
 }
 
@@ -332,6 +373,63 @@ export async function gatesOfOwners(logins: readonly string[] = LOGINS, call: Gr
   return { repos: reads.flatMap((read) => read.repos), unread: reads.flatMap((read) => read.unread) };
 }
 
+/** This function tells if a workflow starts for a pull request, or if another workflow can call it. */
+const reachable = (on: unknown): boolean => onPullRequest(on) || (typeof on === "object" && on !== null && "workflow_call" in on);
+
+/** This function gives the shared workflows that the jobs of the pull requests of a repository can call. */
+function callsOf(facts: RepoGates): string[] {
+  if (facts.packages.length === 0 || facts.required.length === 0) return [];
+  return facts.workflows.flatMap((file) => {
+    try {
+      const { on, jobs } = Workflow.parse(parseYaml(file.text));
+      return reachable(on) ? Object.values(jobs ?? {}).flatMap(({ uses }) => (typeof uses === "string" && isSharedCall(uses) ? [uses] : [])) : [];
+    } catch {
+      // The report names a workflow that does not parse
+      return [];
+    }
+  });
+}
+
+/** This function adds the texts of the shared workflows. A repository that calls one with no read is in `unread`, because its state is not known. */
+export async function withShared(read: GatesRead, call: GraphqlCall = ghGraphql): Promise<GatesRead> {
+  const calls = new Map(read.repos.map((facts) => [facts, callsOf(facts)]));
+  const { texts, failed } = await sharedTexts([...calls.values()].flat(), call);
+  const repos: RepoGates[] = [];
+  const unread = [...read.unread];
+  for (const [facts, uses] of calls) {
+    const missing = uses.find((one) => failed.has(one));
+    if (missing === undefined) repos.push({ ...facts, shared: texts });
+    else unread.push({ name: `${facts.owner}/${facts.repo}`, cause: `No read of the shared workflow ${missing}: ${failed.get(missing)}` });
+  }
+  return { repos, unread };
+}
+
+/** A text that takes the place of one workflow. The place is `<owner>/<repository>/<path>`, for example of a shared workflow. */
+export interface WorkflowReplacement {
+  readonly place: string;
+  readonly text: string;
+}
+
+/**
+ * This function gives the read with `text` in place of the workflow at `place`: in its own repository, and at each pin of
+ * it. Thus a patch of a shared workflow shows its result before the merge. It throws when no repository has the workflow.
+ */
+export function withReplacement(read: GatesRead, { place, text }: WorkflowReplacement): GatesRead {
+  let hits = 0;
+  const swap = (at: string, before: string): string => {
+    if (at !== place) return before;
+    hits++;
+    return text;
+  };
+  const repos = read.repos.map((facts) => ({
+    ...facts,
+    workflows: facts.workflows.map((file) => ({ ...file, text: swap(`${facts.owner}/${facts.repo}/${file.path}`, file.text) })),
+    ...(facts.shared === undefined ? {} : { shared: new Map([...facts.shared].map(([uses, before]) => [uses, swap(uses.slice(0, uses.lastIndexOf("@")), before)])) }),
+  }));
+  if (hits === 0) throw new Error(`No repository has or calls the workflow ${place}.`);
+  return { ...read, repos };
+}
+
 /** This function gives the report of a read. A repository with a workflow that does not parse is in `unread`. */
 export function ratchetUseOf(read: GatesRead): RatchetUseReport {
   const unread = [...read.unread];
@@ -365,18 +463,20 @@ function recordStates({ users }: RatchetUseReport): void {
 }
 
 /** This function reads the repositories of each owner, and gives which ones run the ratchet in a check of the ruleset. */
-export async function ratchetUse(logins: readonly string[] = LOGINS, call: GraphqlCall = ghGraphql): Promise<RatchetUseRead> {
+export async function ratchetUse(logins: readonly string[] = LOGINS, call: GraphqlCall = ghGraphql, replacement?: WorkflowReplacement): Promise<RatchetUseRead> {
   const meter = metrics.getMeter(ATLAS_SCOPE);
   const duration = meter.createHistogram(RATCHET_USE_DURATION_METRIC, { unit: "s", description: "The duration of a read of the repositories that run the ratchet." });
   const started = performance.now();
   let outcome = "failed";
   try {
     return await spanOf("codeatlas.ratchet.use", async (span) => {
-      const read = await gatesOfOwners(logins, call);
+      const live = await withShared(await gatesOfOwners(logins, call), call);
+      const read = replacement === undefined ? live : withReplacement(live, replacement);
       const report = ratchetUseOf(read);
       outcome = report.unread.length === 0 ? "ok" : "no-read";
-      if (report.unread.length === 0) recordStates(report);
-      span.setAttributes({ "codeatlas.ratchet.use.repositories": report.repositories, "codeatlas.ratchet.use.gated": report.gated, "codeatlas.ratchet.use.requiring": report.requiring, "codeatlas.ratchet.use.ungated": report.ungated.length, "codeatlas.ratchet.use.unread": report.unread.length });
+      // A replay is not the state of the repositories, so it has no point in the gauge
+      if (report.unread.length === 0 && replacement === undefined) recordStates(report);
+      span.setAttributes({ "codeatlas.ratchet.use.replay": replacement !== undefined, "codeatlas.ratchet.use.repositories": report.repositories, "codeatlas.ratchet.use.gated": report.gated, "codeatlas.ratchet.use.requiring": report.requiring, "codeatlas.ratchet.use.ungated": report.ungated.length, "codeatlas.ratchet.use.unread": report.unread.length });
       if (report.unread.length > 0) diagnostic.warn(`${report.unread.length} repositories or owners have no read, so their required checks are not known.`, { "codeatlas.ratchet.use.unread": report.unread.length });
       return { report, repos: read.repos };
     });

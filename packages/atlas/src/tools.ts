@@ -10,7 +10,10 @@ import * as z from "zod";
 import { API_KINDS, apiDeclarations, apiKinds, ghFiles, type ApiDeclaration, type ApiKindsReport } from "./api-kinds.ts";
 import { homeOf } from "./atlas.ts";
 import { homeCandidates, type HomeCandidate } from "./candidates.ts";
+import { categoryAnswers, categorySheet, CategorySheetSchema, CheckAnswerSchema } from "./category-answers.ts";
 import { categoryCheck, categorySample, CategoryCheckSchema, CHECK_PLAN, CHECK_TARGET, GivenLabelSchema, type CategoryCheckResult } from "./category-check.ts";
+import type { CoverageCause } from "./coverage.ts";
+import { COVERAGE_GATE_STATES, coverageGate, type CoverageGateReport } from "./coverage-gate.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
@@ -48,7 +51,7 @@ export const ISSUE_SYNC_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(
 /** The effects of `atlas.apiKinds`, `atlas.apiNames` and `atlas.ratchetUse`: they read files of public repositories on GitHub. */
 export const NETWORK_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
-/** The effects of `atlas.categoryCheck`: it calculates from its input only. */
+/** The effects of `atlas.categoryCheck`, `atlas.categorySheet` and `atlas.categoryAnswers`: each one calculates from its input only. */
 export const NO_EFFECTS: Effects = Object.freeze({ reads: Object.freeze([]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The most rows that one answer of a tool gives. A larger answer costs the tokens of the agent. */
@@ -350,6 +353,13 @@ const CategoryCheckInput = z.object({
   target: z.number().min(0).max(1).default(CHECK_TARGET).describe("The precision that each category needs"),
 });
 
+const CategorySheetInput = z.object({ check: CategoryCheckSchema.describe("The check whose functions a person labels") });
+
+const CategoryAnswersInput = z.object({
+  check: CategoryCheckSchema.describe("The check that gets the answers"),
+  answers: z.array(CheckAnswerSchema).min(1).describe("The lines of the filled sheet"),
+});
+
 const CheckShareOutput = z.object({ value: z.number().nullable().describe("It is null when there is no read"), low: z.number(), high: z.number() });
 
 const CategoryCheckOutput: z.ZodType<CategoryCheckResult> = z.object({
@@ -361,6 +371,15 @@ const CategoryCheckOutput: z.ZodType<CategoryCheckResult> = z.object({
   open: z.number().describe("The items with no second label"),
   right: CheckShareOutput.describe("The share of the functions with the right category, with the weight of each category"),
   categories: z.array(z.object({ category: z.string(), frame: z.number(), checked: z.number(), right: z.number(), precision: CheckShareOutput, recall: CheckShareOutput, state: z.enum(["pass", "fail", "open", "no-read"]) })),
+});
+
+const COVERAGE_CAUSES = ["no-code", "no-tests", "no-coverage-v8", "summary-only", "no-shared-ci", "old-ci", "no-artifact"] as const satisfies readonly CoverageCause[];
+
+const CoverageGateOutput: z.ZodType<CoverageGateReport> = z.object({
+  state: z.enum(COVERAGE_GATE_STATES).describe("fail: a repository misses its report. no-read: no one misses it, but a read failed or the catalog has no report"),
+  reported: z.number().describe("The number of the repositories with a function report"),
+  missing: z.array(z.object({ repo: z.string(), cause: z.enum(COVERAGE_CAUSES), ref: z.string().exactOptional().describe("The pin of the old shared CI") })).describe("The repositories with tests and no function report"),
+  unread: z.array(z.object({ repo: z.string(), cause: z.string() })).describe("The repositories with no report and no good read"),
 });
 
 const FanOutInput = z.object({
@@ -761,6 +780,20 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .handler(async (input) => categorySample(q, input.labels, input.seed, input.size))
       .build(),
     createProcedure()
+      .path(["atlas", "categorySheet"])
+      .input(CategorySheetInput)
+      .output(CategorySheetSchema)
+      .meta(meta("Give the blind sheet of a check for a person: the functions that no person settled, with no label of an agent", NO_EFFECTS))
+      .handler(async (input) => categorySheet(input.check))
+      .build(),
+    createProcedure()
+      .path(["atlas", "categoryAnswers"])
+      .input(CategoryAnswersInput)
+      .output(CategoryCheckSchema)
+      .meta(meta("Put the answers of a person into a check. It refuses an unknown function, an unknown category and a second answer that differs", NO_EFFECTS))
+      .handler(async (input) => categoryAnswers(input.check, input.answers))
+      .build(),
+    createProcedure()
       .path(["atlas", "categoryCheck"])
       .input(CategoryCheckInput)
       .output(CategoryCheckOutput)
@@ -785,6 +818,13 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(GatesOutput)
       .meta(meta("Give the repositories that run each gate of the atlas in their CI, and the repositories with a package and no gate"))
       .handler(async () => gateUse(q))
+      .build(),
+    createProcedure()
+      .path(["atlas", "coverageGate"])
+      .input(z.object({}))
+      .output(CoverageGateOutput)
+      .meta(meta("Tell if each repository with tests has a function report of its coverage, and give the repositories with none"))
+      .handler(async () => coverageGate(q))
       .build(),
     createProcedure()
       .path(["atlas", "tenets"])

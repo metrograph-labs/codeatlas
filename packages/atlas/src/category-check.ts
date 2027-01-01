@@ -6,8 +6,8 @@
  * small category has a figure too. One item of a large category then stands for more functions than one item of a small
  * category. Thus the recall uses the size of each category (`recallOf`).
  *
- * An agent can give the second label. A person settles an item when they fill the field `person`, and the label of the
- * agent does not count for that item.
+ * An agent can give the second label. A person settles an item when they fill the field `person`. From the first label of a
+ * person, only the labels of the person count. Thus a category with too few of them has no read.
  */
 import { diagnostics } from "@mark1russell7/otel-ts/log";
 import { random } from "@mark1russell7/rigor-generators";
@@ -51,7 +51,7 @@ export interface CheckItem extends Pick<SampleItem, "subject" | "repo" | "commit
   readonly category: string | null;
   /** The source of the second label, for example `agent`. */
   readonly by: string | null;
-  /** The label of a person. It replaces the second label. */
+  /** The label of a person. When the check has one, the labels of an agent do not count. */
   readonly person: string | null;
 }
 
@@ -85,7 +85,7 @@ export const CategoryCheckSchema: z.ZodType<CategoryCheck> = z.object({
       endLine: z.number(),
       category: z.string().nullable().describe("The second label. It is null before somebody labels the function"),
       by: z.string().nullable().describe("The source of the second label, for example agent"),
-      person: z.string().nullable().describe("The label of a person. It replaces the second label"),
+      person: z.string().nullable().describe("The label of a person. When the check has one, the labels of an agent do not count"),
     }),
   ),
 });
@@ -117,9 +117,9 @@ export interface CategoryCheckResult {
   readonly target: number;
   readonly frame: number;
   readonly checked: number;
-  /** The items that a person settles. With 0, each figure is provisional. */
+  /** The items that a person settles. With 0, each figure is provisional. Else no label of an agent counts. */
   readonly byPerson: number;
-  /** The items with no second label. */
+  /** The items with no label that counts. */
   readonly open: number;
   /** The share of all the functions of the frame with the right category. */
   readonly right: CheckShare;
@@ -198,16 +198,19 @@ export function recallOf(found: Part | undefined, missed: readonly Part[]): Chec
   return { value: total === 0 ? null : a.value / total, low: a.low <= 0 ? 0 : low, high: b.low <= 0 ? 1 : high };
 }
 
+const NO_READ: CheckShare = { value: null, low: 0, high: 1 };
+
 const stateOf = (checked: number, precision: CheckShare, target: number): CheckState =>
   checked < CHECK_MIN_ITEMS ? "no-read" : precision.low >= target ? "pass" : precision.high < target ? "fail" : "open";
 
 /** This function gives the figures of a check, with no telemetry. An item with no label does not count, and a drawn item with no label of the labeler is an error. */
 export function categoryFigures(check: CategoryCheck, given: readonly GivenLabel[], target: number = CHECK_TARGET): CategoryCheckResult {
   const categoryOf = new Map(given.map((label) => [label.subject, label.category]));
+  const byPerson = check.items.filter((item) => item.person !== null).length;
   const pairs = check.items.flatMap((item) => {
     const label = categoryOf.get(item.subject);
     if (label === undefined || check.frame[label] === undefined) throw new Error(`The labels have no category of the draw for ${item.repo}/${item.path}#${item.name}. The check needs the labels of its draw.`);
-    const truth = item.person ?? item.category;
+    const truth = byPerson > 0 ? item.person : item.category;
     return truth === null ? [] : [{ given: label, truth }];
   });
   const partOf = (stratum: string, truth: string): Part | undefined => {
@@ -217,11 +220,13 @@ export function categoryFigures(check: CategoryCheck, given: readonly GivenLabel
   const strata = Object.keys(check.frame).sort();
   const names = [...new Set([...strata, ...pairs.map((pair) => pair.truth)])].sort();
   const partsOf = (truth: string, of: readonly string[]): Part[] => of.flatMap((stratum) => partOf(stratum, truth) ?? []);
+  // A category with no label at all can hide misses, so a recall and a share over all the functions have no read then
+  const blind = strata.some((stratum) => partOf(stratum, stratum) === undefined);
   const categories = names.map((category): CategoryFigure => {
     const own = partOf(category, category);
     const [right, checked] = [own?.hits ?? 0, own?.n ?? 0];
     const precision = { value: checked < CHECK_MIN_ITEMS ? null : right / checked, ...rangeOf(right, checked) };
-    const recall = recallOf(own, partsOf(category, strata.filter((stratum) => stratum !== category)));
+    const recall = blind ? NO_READ : recallOf(own, partsOf(category, strata.filter((stratum) => stratum !== category)));
     return { category, frame: check.frame[category] ?? 0, checked, right, precision, recall: checked < CHECK_MIN_ITEMS ? { ...recall, value: null } : recall, state: stateOf(checked, precision, target) };
   });
   const frame = strata.reduce((sum, stratum) => sum + (check.frame[stratum] ?? 0), 0);
@@ -231,9 +236,9 @@ export function categoryFigures(check: CategoryCheck, given: readonly GivenLabel
     target,
     frame,
     checked: pairs.length,
-    byPerson: check.items.filter((item) => item.person !== null).length,
+    byPerson,
     open: check.items.length - pairs.length,
-    right: pairs.length < CHECK_MIN_ITEMS ? { value: null, low: 0, high: 1 } : all,
+    right: pairs.length < CHECK_MIN_ITEMS || blind ? NO_READ : all,
     categories,
   };
 }
@@ -280,7 +285,7 @@ export async function categoryCheck(check: CategoryCheck, given: readonly GivenL
 /** This function writes the figures as Markdown, with the source of the second labels. */
 export function categoryCheckMarkdown(result: CategoryCheckResult): string {
   const text = ({ value, low, high }: CheckShare): string => (value === null ? "no read" : `${value.toFixed(2)} [${low.toFixed(2)}, ${high.toFixed(2)}]`);
-  const source = result.byPerson === 0 ? "No person checked a label, so each figure is provisional." : `A person settles ${result.byPerson} of the ${result.checked} items.`;
+  const source = result.byPerson === 0 ? "No person checked a label, so each figure is provisional." : "A person gave each label that counts.";
   return [
     `The check has ${result.checked} items of ${result.frame} functions. ${source} The share with the right category is ${text(result.right)}.`,
     "",
