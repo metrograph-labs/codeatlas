@@ -10,6 +10,7 @@ import * as z from "zod";
 import { API_KINDS, apiDeclarations, apiKinds, ghFiles, type ApiDeclaration, type ApiKindsReport } from "./api-kinds.ts";
 import { homeOf } from "./atlas.ts";
 import { homeCandidates, type HomeCandidate } from "./candidates.ts";
+import { categoryAnswers, categorySheet, CategorySheetSchema, CheckAnswerSchema } from "./category-answers.ts";
 import { categoryCheck, categorySample, CategoryCheckSchema, CHECK_PLAN, CHECK_TARGET, GivenLabelSchema, type CategoryCheckResult } from "./category-check.ts";
 import type { CoverageCause } from "./coverage.ts";
 import { coverageGate, type CoverageGateReport } from "./coverage-gate.ts";
@@ -50,7 +51,7 @@ export const ISSUE_SYNC_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(
 /** The effects of `atlas.apiKinds`, `atlas.apiNames` and `atlas.ratchetUse`: they read files of public repositories on GitHub. */
 export const NETWORK_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
-/** The effects of `atlas.categoryCheck`: it calculates from its input only. */
+/** The effects of `atlas.categoryCheck`, `atlas.categorySheet` and `atlas.categoryAnswers`: each one calculates from its input only. */
 export const NO_EFFECTS: Effects = Object.freeze({ reads: Object.freeze([]), writes: Object.freeze([]), idempotent: true, destructive: false });
 
 /** The most rows that one answer of a tool gives. A larger answer costs the tokens of the agent. */
@@ -350,6 +351,13 @@ const CategoryCheckInput = z.object({
   check: CategoryCheckSchema.describe("The drawn functions with the second labels"),
   labels: z.array(GivenLabelSchema).min(1).describe("The labels of the labeler that the draw used"),
   target: z.number().min(0).max(1).default(CHECK_TARGET).describe("The precision that each category needs"),
+});
+
+const CategorySheetInput = z.object({ check: CategoryCheckSchema.describe("The check whose functions a person labels") });
+
+const CategoryAnswersInput = z.object({
+  check: CategoryCheckSchema.describe("The check that gets the answers"),
+  answers: z.array(CheckAnswerSchema).min(1).describe("The lines of the filled sheet"),
 });
 
 const CheckShareOutput = z.object({ value: z.number().nullable().describe("It is null when there is no read"), low: z.number(), high: z.number() });
@@ -770,6 +778,20 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(CategoryCheckSchema)
       .meta(meta("Draw a check of the categories of a labeler: the same number of functions of each category, with no label shown"))
       .handler(async (input) => categorySample(q, input.labels, input.seed, input.size))
+      .build(),
+    createProcedure()
+      .path(["atlas", "categorySheet"])
+      .input(CategorySheetInput)
+      .output(CategorySheetSchema)
+      .meta(meta("Give the blind sheet of a check for a person: the functions that no person settled, with no label of an agent", NO_EFFECTS))
+      .handler(async (input) => categorySheet(input.check))
+      .build(),
+    createProcedure()
+      .path(["atlas", "categoryAnswers"])
+      .input(CategoryAnswersInput)
+      .output(CategoryCheckSchema)
+      .meta(meta("Put the answers of a person into a check. It refuses an unknown function, an unknown category and a second answer that differs", NO_EFFECTS))
+      .handler(async (input) => categoryAnswers(input.check, input.answers))
       .build(),
     createProcedure()
       .path(["atlas", "categoryCheck"])

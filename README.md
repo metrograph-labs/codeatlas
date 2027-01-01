@@ -215,6 +215,8 @@ An agent can ask the catalog in place of reading the code again. The tools chang
 | `atlas.importers` | Each import of a specifier. |
 | `atlas.findings` | The findings of one repository: the functions over the limit, and the functions that are there more than one time. |
 | `atlas.categorySample` | A check of the categories of a labeler: the same number of functions of each category, in a mixed order, with no label shown. |
+| `atlas.categorySheet` | The blind sheet of a check for a person: the functions that no person settled, with no label of an agent. |
+| `atlas.categoryAnswers` | The check with the answers of a person. It refuses an unknown function, an unknown category and a second answer that differs. |
 | `atlas.categoryCheck` | The precision and the recall of each category from the second labels, each with its interval and its state against the target. |
 | `atlas.apiKinds` | The public API of each home package by kind, with the share that a procedure reaches. It reads GitHub, not the catalog. |
 | `atlas.apiNames` | Each declaration of the public API of one home package, with its procedure or the reason to leave it out. |
