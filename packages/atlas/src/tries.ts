@@ -1,11 +1,13 @@
 /**
- * The one way that the atlas tries a program of others again. GitHub gives a 5xx or a time-out at times, and one such
- * reply must not end a scheduled run. A call tries again after a transient fault, and it fails at once after each other.
+ * The one way that the atlas tries a program of others again, for a program that is not the GitHub CLI: `gh.ts` has that one.
+ * A call tries again after a transient fault, and it fails at once after each other. The count of the tries and the waits
+ * come from `@procedures/gh/retry`. Thus a clone and a read of GitHub wait in the same way.
  *
  * Each call has one span and each try counts in one metric. With no SDK, the calls of the OpenTelemetry API do nothing.
  */
 import { SpanKind, SpanStatusCode, context, metrics, trace } from "@opentelemetry/api";
 import { diagnostics } from "@mark1russell7/otel-ts/log";
+import { RETRY_DEFAULTS } from "@procedures/gh/retry";
 import type { CommandResult } from "@procedures/shell/command";
 import { retry, type Clock } from "@mark1russell7/service";
 import { notes } from "./print.ts";
@@ -16,10 +18,7 @@ export const ATLAS_SCOPE: string = "@mark1russell7/codeatlas";
 const diagnostic = diagnostics(ATLAS_SCOPE);
 
 /** The most tries of one call, the first try included. */
-export const CALL_TRIES: number = 4;
-
-/** The backoff between two tries: 1 s, 2 s and 4 s, each with a random part of up to a half. */
-export const CALL_BACKOFF = { base: 1_000, factor: 2, cap: 30_000, jitter: { kind: "subtract", fraction: 0.5 } } as const;
+export const CALL_TRIES: number = RETRY_DEFAULTS.tries;
 
 /** The HTTP status that an error output names, and if a new try can succeed. */
 export interface CallFault {
@@ -58,9 +57,9 @@ export interface TryOptions {
 export interface TriedProgram {
   /** The name of the program file, for example `git`. */
   readonly executable: string;
-  /** The program in the words of the metrics, for example "the GitHub CLI". */
+  /** The program in the words of the metrics, for example "git". */
   readonly title: string;
-  /** The start of each name of its attributes and metrics, for example `codeatlas.gh`. */
+  /** The start of each name of its attributes and metrics, for example `codeatlas.git`. */
   readonly prefix: string;
   /** This function reads the fault of an error output. */
   readonly fault: (stderr: string) => CallFault;
@@ -123,7 +122,7 @@ export async function callWithTries(program: TriedProgram, call: TriedCall): Pro
     };
     try {
       return await retry(once, {
-        ...CALL_BACKOFF,
+        ...RETRY_DEFAULTS.backoff,
         tries: most,
         retryable: (error) => error instanceof CallError && error.transient,
         clock: call.clock,

@@ -4,7 +4,7 @@ import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
 import type { Finding } from "./finding.ts";
-import { GH_TRIES, GhError, type GhCall } from "./gh.ts";
+import { GH_TRIES, GhError, ghFault, type GhCall } from "./gh.ts";
 import {
   applyIssues,
   findingPrecision,
@@ -173,7 +173,7 @@ describe("the calls of GitHub", () => {
         if (args[1] !== "create" || args[0] !== "issue") return "";
         // As the real call does it, a try after a fault sends the issue again
         creates += options?.tries ?? GH_TRIES;
-        throw new GhError("gh issue create", `HTTP ${status}`, { status, transient: status >= 500 });
+        throw new GhError("gh issue create", `HTTP ${status}`, ghFault(`HTTP ${status}`));
       };
       return { result: await applyIssues("o/r", steps, call).catch((error: unknown) => String(error)), creates };
     };
