@@ -4,11 +4,12 @@ import { delimiter, join } from "node:path";
 import { SpanStatusCode, context } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
+import { RETRY_ATTRIBUTES, RETRY_DEFAULTS, RETRY_METRICS, RETRY_SCOPE } from "@procedures/gh/retry";
 import type { CommandResult } from "@procedures/shell/command";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { publicNames } from "./clone.ts";
-import { GH_DURATION_METRIC, GH_TRIES, GH_TRIES_METRIC, GhError, gh, ghCommand, ghFault, type GhOptions } from "./gh.ts";
+import { GH_TRIES, GhError, gh, ghCommand, ghFault, type GhOptions } from "./gh.ts";
 
 const GATEWAY = "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)\n";
 const NOT_FOUND = "gh: Not Found (HTTP 404)\n";
@@ -50,6 +51,7 @@ describe("gh", () => {
     expect(await gh(["repo", "list", "o"], options)).toBe("a\nb\n");
     expect(seen.starts).toBe(3);
     expect(seen.waits).toEqual([1_000, 2_000]);
+    expect(GH_TRIES).toBe(RETRY_DEFAULTS.tries);
     expect(seen.lines).toEqual([
       "gh repo list failed: HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql). Try 1 of 4 failed, so the call starts again.",
       "gh repo list failed: HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql). Try 2 of 4 failed, so the call starts again.",
@@ -80,9 +82,26 @@ describe("gh", () => {
   });
 });
 
+describe("a write", () => {
+  it("gets one try after a 504, because GitHub can have done its work", async () => {
+    for (const args of [["issue", "edit", "7", "--body", "b"], ["label", "create", "x", "--force"], ["api", "-X", "DELETE", "repos/o/r/labels/x"]]) {
+      const { options, seen } = scripted([failed(GATEWAY), ok("late")]);
+      const error = await errorOf(gh(args, options));
+      expect([args, error.transient, seen.starts, seen.waits, seen.lines]).toEqual([args, true, 1, [], []]);
+    }
+  });
+
+  it("is not a query, a list or a download: each of them tries again", async () => {
+    for (const args of [["api", "graphql", "-f", "query=query($a: String) { x }", "-f", "a=b"], ["api", "-H", "Accept: x", "repos/o/r"], ["run", "list"], ["run", "download", "1", "-n", "a", "-D", "d"]]) {
+      const { options, seen } = scripted([failed(GATEWAY), ok("x")]);
+      expect([args, await gh(args, options), seen.starts]).toEqual([args, "x", 2]);
+    }
+  });
+});
+
 describe("ghFault", () => {
   it("reads the forms of the errors of the GitHub CLI", () => {
-    for (const text of [GATEWAY, "gh: Server Error (HTTP 500)", "error connecting to api.github.com", "read tcp 1.2.3.4:5: connection reset by peer", "Post \"https://api.github.com/graphql\": net/http: TLS handshake timeout", 'Get "https://api.github.com/x": EOF', "context deadline exceeded"]) {
+    for (const text of [GATEWAY, "gh: Server Error (HTTP 500)", "error connecting to api.github.com", "read tcp 1.2.3.4:5: connection reset by peer", "Post \"https://api.github.com/graphql\": net/http: TLS handshake timeout", 'Get "https://api.github.com/x": EOF', "context deadline exceeded", "write: broken pipe", "unexpected status code: 502", "GraphQL: Something went wrong while executing your query."]) {
       expect([text, ghFault(text).transient]).toEqual([text, true]);
     }
     for (const text of [NOT_FOUND, "HTTP 401: Bad credentials", "HTTP 403: API rate limit exceeded", "no valid artifacts found to download", "unknown flag: --x", ""]) {
@@ -93,7 +112,7 @@ describe("ghFault", () => {
   it("decides by the status for each status, with each text around it", async () => {
     await fc.assert(
       fc.property(fc.integer({ min: 100, max: 599 }), fc.constantFrom("timeout", "connection reset", "Not Found", ""), (status, words) => {
-        expect(ghFault(`gh: ${words} (HTTP ${status})`)).toEqual({ status, transient: status >= 500 });
+        expect(ghFault(`gh: ${words} (HTTP ${status})`)).toMatchObject({ status, transient: status >= 500 });
       }),
     );
   });
@@ -123,20 +142,22 @@ describe("the telemetry of a call", () => {
     context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
     try {
       await gh(["repo", "list", "o"], scripted([failed(GATEWAY), ok("x")]).options);
-      await errorOf(gh(["api", "x"], scripted([failed(NOT_FOUND)]).options));
+      await errorOf(gh(["api", "repos/o/r"], scripted([failed(NOT_FOUND)]).options));
       const spans = await capture.spans();
-      expect(spans.map((s) => [s.name, s.attributes["codeatlas.gh.tries"], s.attributes["error.type"], s.status.code])).toEqual([
-        ["gh repo list", 2, undefined, SpanStatusCode.UNSET],
-        ["gh api", 1, "404", SpanStatusCode.ERROR],
+      // The scope and the names are of the shared retry, so a loop of the atlas in its place fails here
+      const { call, outcome, tries, errorType } = RETRY_ATTRIBUTES;
+      expect(spans.map((s) => [s.instrumentationScope.name, s.name, s.attributes[tries], s.attributes[errorType], s.status.code])).toEqual([
+        [RETRY_SCOPE, "gh repo list", 2, undefined, SpanStatusCode.UNSET],
+        [RETRY_SCOPE, "GET /repos/{owner}/{repo}", 1, "client-error", SpanStatusCode.ERROR],
       ]);
       // A try that starts again is a record of the logger in the trace of its call. A final failure is only on the span
       const records = await capture.logRecords();
-      expect(records.map((r) => [r.instrumentationScope.name, r.severityText, r.attributes["codeatlas.gh.command"], r.attributes["codeatlas.gh.try"], r.attributes["error.type"]])).toEqual([["@mark1russell7/codeatlas", "WARN", "gh repo list", 1, "504"]]);
+      expect(records.map((r) => [r.instrumentationScope.name, r.severityText, r.attributes[tries], r.attributes[errorType]])).toEqual([[RETRY_SCOPE, "WARN", 1, "server-error"]]);
       expect(records[0]?.spanContext?.traceId).toBe(spans[0]?.spanContext().traceId);
       const points = await capture.metricPoints();
-      const outcomes = (name: string) => points.filter((p) => p.name === name).map((p) => `${p.attributes["codeatlas.gh.command"]} ${p.attributes["codeatlas.gh.outcome"]}`);
-      expect(new Set(outcomes(GH_TRIES_METRIC))).toEqual(new Set(["gh repo list transient", "gh repo list ok", "gh api failed"]));
-      expect(new Set(outcomes(GH_DURATION_METRIC))).toEqual(new Set(["gh repo list ok", "gh api failed"]));
+      const outcomes = (name: string) => points.filter((p) => p.name === name).map((p) => `${p.attributes[call]} ${p.attributes[outcome]}`);
+      expect(new Set(outcomes(RETRY_METRICS.tries))).toEqual(new Set(["gh repo list retried", "gh repo list ok", "GET /repos/{owner}/{repo} failed"]));
+      expect(new Set(outcomes(RETRY_METRICS.duration))).toEqual(new Set(["gh repo list ok", "GET /repos/{owner}/{repo} failed"]));
     } finally {
       context.disable();
       await capture.shutdown();
