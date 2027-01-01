@@ -146,7 +146,7 @@ A sample of all the functions has 1 to 3 items of most categories, and that give
 - The draw comes from the clones of 26 public repositories of 2026-12-24. They hold 711 of the 999 labeled functions with the same code hash. The draw leaves out the other 288. They changed after the labels, or no clone holds their repository.
 - An agent read each function and gave its category. It did not see the label of the labeler, and the order of the items is mixed. The agent saw at most 30 lines of a long function.
 - No person checked a label. The agent and the labeler are both models, so they can make the same mistakes. Thus each figure is provisional.
-- A person labels a blind sheet. It has the functions in the mixed order, and no label of the agent. The label of the person replaces the label of the agent.
+- A person labels a blind sheet. It has the functions in the mixed order, and no label of the agent. From the first label of a person, the labels of the agent do not count.
 - The recall uses the size of each category, because one item of `compute` stands for 23 functions, and one item of `config-build` stands for 1. The table of `categories` has no such weight, so do not use it for this file.
 
 A person does these steps:
@@ -158,8 +158,8 @@ node packages/atlas/src/cli.ts category-check --check labels/purpose-check-1.jso
 node packages/atlas/src/cli.ts category-check --check labels/purpose-check-1.json --labels labels/subset-1.jsonl --out result.json --markdown result.md
 ```
 
-- An open line keeps the label of the agent in the figures. For figures of a person only, label the whole sheet.
-- This sheet gives more figures than the 97 functions of the audit. Only 41 of those have a category from rater `c`, with 8 or fewer in each category.
+- A category has a figure from 10 labels of the person. The order is mixed, so label the whole sheet.
+- This sheet does not replace the audit of the 97 functions, which is open. It gives more figures than that audit. Only 41 of those have a category from rater `c`, with 8 or fewer in each category.
 
 The check has 146 items of 711 functions. No person checked a label, so each figure is provisional. The share with the right category is 0.84 [0.71, 0.90].
 

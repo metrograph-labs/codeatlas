@@ -31,7 +31,7 @@ export interface SharedRead {
 export const isSharedCall = (uses: string): boolean => CALL.test(uses);
 
 /** This function reads the text of one shared workflow. It throws when GitHub gives no full text. */
-async function textOf(uses: string, call: GraphqlCall): Promise<string> {
+async function workflowTextAt(uses: string, call: GraphqlCall): Promise<string> {
   const [, owner = "", name = "", path = "", ref = ""] = CALL.exec(uses) ?? [];
   const { errors = [], data } = FileReply.parse(JSON.parse(await call(FILE_QUERY, { owner, name, file: `${ref}:${path}` })));
   if (errors.length > 0) throw new Error(errors.map((error) => error.message).join(" "));
@@ -49,7 +49,7 @@ export async function sharedTexts(calls: readonly string[], call: GraphqlCall): 
     await Promise.all(
       all.slice(at, at + AT_ONCE).map(async (uses) => {
         try {
-          texts.set(uses, await textOf(uses, call));
+          texts.set(uses, await workflowTextAt(uses, call));
         } catch (error) {
           failed.set(uses, String(error instanceof Error ? error.message : error).split("\n")[0] ?? "");
         }

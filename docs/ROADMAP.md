@@ -33,7 +33,7 @@ The goal: a catalog of all code of all repositories in one database, as an algeb
 
 | ID | Status | Priority | Title |
 | --- | --- | --- | --- |
-| CA19 | done 2026-12-31 | P2 | Coverage everywhere: a function report (`coverage-final.json`) on `main` for each of the 66 repositories with code. The command `coverage --gate` fails when a repository with tests loses its report |
+| CA19 | done 2026-12-31 | P2 | Coverage everywhere: a function report (`coverage-final.json`) on `main` for each of the 66 repositories with code. The command `coverage --gate` fails when a repository with tests loses its report. No workflow starts it yet: the patch of `notes/catalog` adds that step |
 | CA29 | done 2026-12-22 | P1 | The tenet checks: the debt markers, the pin drift, the coverage and the age of the pull requests of each repository, as counts in one export of CI |
 | CA6 | done 2026-12-22 | P3 | Near copies: functions with one shape after small edits (type-3 clones). The catalog keeps the statements of each function, and two tools give the near copies |
 | CA28 | done 2026-11-09 | P1 | The template passes its own rule `coverage-provider`: each package with Vitest tests has `@vitest/coverage-v8` at the range of Vitest |

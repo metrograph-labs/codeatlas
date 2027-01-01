@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
@@ -11,7 +11,7 @@ import type { GraphqlCall } from "./pulls.ts";
 import { queryOf } from "./query.ts";
 import { ratchetPatch } from "./ratchet-patch.ts";
 import { ratchetUseCommand } from "./ratchet-use-cli.ts";
-import { gatesOfOwners, RATCHET_USE_DURATION_METRIC, RATCHET_USE_METRIC, ratchetUse, ratchetUseMarkdown, ratchetUserOf, requiredChecks, withShared, type RepoGates } from "./ratchet-use.ts";
+import { gatesOfOwners, RATCHET_USE_DURATION_METRIC, RATCHET_USE_METRIC, ratchetUse, ratchetUseMarkdown, ratchetUseOf, ratchetUserOf, requiredChecks, withReplacement, withShared, type RepoGates } from "./ratchet-use.ts";
 import { Catalog } from "./store.ts";
 import { GitRepos } from "./testing/git-repo.ts";
 import { atlasTools } from "./tools.ts";
@@ -235,6 +235,25 @@ describe("a shared workflow", () => {
     ["the job continues after a fail", NONE, SHARED_RATCHET.replace("    if: github", "    continue-on-error: true\n    if: github")],
   ])("gives shown when %s", async (_name, text, shared) => {
     expect((await use(text, shared)).users[0]?.state).toBe("shown");
+  });
+
+  it("shows the result of a patch of the shared workflow with a file in its place, at each pin", async () => {
+    const place = "mark1russell7/template/.github/workflows/reusable-ci.yml";
+    const call = served(async () => reply([node("app", NONE)]), SHARED);
+    const before = await withShared(await gatesOfOwners(["acme"], call), call);
+    expect(ratchetUseOf(before).requiring).toBe(0);
+    expect(ratchetUseOf(withReplacement(before, { place, text: SHARED_RATCHET })).requiring).toBe(1);
+    expect(ratchetUseOf(before).requiring).toBe(0);
+    expect(() => withReplacement(before, { place: "acme/none/.github/workflows/ci.yml", text: SHARED_RATCHET })).toThrow("No repository has or calls the workflow");
+    // The command does the same with a file, and it refuses an option that is not complete
+    const [file, out] = [join(folder, "shared.yml"), join(folder, "replay.json")];
+    writeFileSync(file, SHARED_RATCHET);
+    expect(await ratchetUseCommand(["--out", out, "--require", "--replace", `${place}=${file}`], call)).toBe(0);
+    expect(await ratchetUseCommand(["--out", out, "--require"], call)).toBe(1);
+    expect(await ratchetUseCommand(["--out", out, "--replace", place], call)).toBe(1);
+    // The file also takes the place of the workflow in its own repository
+    const own = withReplacement(before, { place: "acme/app/.github/workflows/ci.yml", text: "on: push\njobs: {}\n" });
+    expect(own.repos[0]?.workflows.find((one) => one.path.endsWith("/ci.yml"))?.text).toBe("on: push\njobs: {}\n");
   });
 
   it("counts through a workflow of the same repository, and stops for a workflow that calls itself", async () => {

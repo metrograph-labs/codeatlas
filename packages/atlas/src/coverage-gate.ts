@@ -25,15 +25,19 @@ export interface CoverageUnread {
   readonly cause: string;
 }
 
+/** The states of the gate. Only `pass` lets a change or a run go on. */
+export const COVERAGE_GATE_STATES = ["pass", "fail", "no-read"] as const;
+export type CoverageGateState = (typeof COVERAGE_GATE_STATES)[number];
+
 /** The answer of the gate. */
 export interface CoverageGateReport {
-  /** True when no repository misses its report, and the catalog has one report or more. */
-  readonly pass: boolean;
+  /** `fail`: a repository misses its report. `no-read`: no one misses it, but a read failed or the catalog has no report. */
+  readonly state: CoverageGateState;
   /** The number of the repositories with a function report. */
   readonly reported: number;
   /** The repositories with tests and no function report. */
   readonly missing: readonly CoverageGap[];
-  /** The repositories with no report after a failed read. They can have a report, so they do not fail the gate. */
+  /** The repositories with no report and no good read. They can have a report, so the gate does not know. */
   readonly unread: readonly CoverageUnread[];
 }
 
@@ -52,20 +56,20 @@ export async function coverageGate(q: CatalogQuery): Promise<CoverageGateReport>
     for (const [outcome, count] of [["reported", reported], ["missing", missing.length], ["unread", unread.length]] as const) gauge.record(count, { "codeatlas.coverage.outcome": outcome });
     span.setAttributes({ "codeatlas.coverage.reported": reported, "codeatlas.coverage.missing": missing.length, "codeatlas.coverage.unread": unread.length });
     if (unread.length > 0) diagnostic.warn(`The coverage of ${unread.length} repositories did not read, so the gate does not know if they have a report.`, { "codeatlas.coverage.unread": unread.length });
-    return { pass: missing.length === 0 && reported > 0, reported, missing, unread };
+    return { state: missing.length > 0 ? "fail" : unread.length > 0 || reported === 0 ? "no-read" : "pass", reported, missing, unread };
   });
 }
 
-/** This function is the command `coverage --gate`. It reads the catalog `db` only, and it fails when a repository misses its report. */
+/** This function is the command `coverage --gate`. It reads the catalog `db` only, and its exit code is 0 only for `pass`. */
 export async function coverageGateCommand(db: string): Promise<number> {
   const catalog = readOnlyCatalog(db);
   try {
-    const { pass, reported, missing, unread } = await coverageGate(queryOf(catalog));
+    const { state, reported, missing, unread } = await coverageGate(queryOf(catalog));
     for (const { repo, cause } of unread) printer.line(`::warning::The coverage of ${repo} did not read: ${cause}`);
-    notes.line(`coverage gate: ${pass ? "pass" : "fail"}, ${reported} repositories with a function report, ${missing.length} with none, ${unread.length} not read`);
-    if (pass) return 0;
-    printer.line(`::error::${missing.length === 0 ? "The catalog has no function report." : `No function report on main: ${missing.map((gap) => `${gap.repo} (${gap.cause})`).join(", ")}.`}`);
-    return 1;
+    notes.line(`coverage gate: ${state}, ${reported} repositories with a function report, ${missing.length} with none, ${unread.length} not read`);
+    if (missing.length > 0) printer.line(`::error::No function report on main: ${missing.map((gap) => `${gap.repo} (${gap.cause})`).join(", ")}.`);
+    else if (state === "no-read") printer.line("::error::The coverage did not read for each repository, and a no read is not a pass.");
+    return state === "pass" ? 0 : 1;
   } finally {
     catalog.close();
   }

@@ -45,7 +45,7 @@ node packages/atlas/src/cli.ts outside-use --repos-dir <folder> --out outside-us
 node packages/atlas/src/cli.ts issues (--db catalog.sqlite | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
 node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts ratchet-history --root <folder>[,<folder> ...] [--changes 40] [--out history.json] [--markdown history.md]
-node packages/atlas/src/cli.ts ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>]
+node packages/atlas/src/cli.ts ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>] [--replace <owner>/<repository>/<path>=<file>]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site

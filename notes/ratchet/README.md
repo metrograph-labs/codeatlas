@@ -11,6 +11,12 @@ On 2027-01-01, the command `ratchet-use` read all public repositories. It then d
 | `main` on that day | 1 of 66 |
 | With `shared-ci.patch` at each pin | 62 of 66 |
 
+To do the second read again, apply the patch in a clone of the template, then start this command. It writes nothing on GitHub:
+
+```sh
+node packages/atlas/src/cli.ts ratchet-use --markdown use.md --replace mark1russell7/template/.github/workflows/reusable-ci.yml=<clone>/.github/workflows/reusable-ci.yml
+```
+
 The other 4 repositories need their own patch. These 4 patches have the same pin of the action as `shared-ci.patch`, and each one applied to `main` on that day:
 
 | Repository | Why the shared CI does not do it |

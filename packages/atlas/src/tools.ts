@@ -13,7 +13,7 @@ import { homeCandidates, type HomeCandidate } from "./candidates.ts";
 import { categoryAnswers, categorySheet, CategorySheetSchema, CheckAnswerSchema } from "./category-answers.ts";
 import { categoryCheck, categorySample, CategoryCheckSchema, CHECK_PLAN, CHECK_TARGET, GivenLabelSchema, type CategoryCheckResult } from "./category-check.ts";
 import type { CoverageCause } from "./coverage.ts";
-import { coverageGate, type CoverageGateReport } from "./coverage-gate.ts";
+import { COVERAGE_GATE_STATES, coverageGate, type CoverageGateReport } from "./coverage-gate.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
@@ -376,10 +376,10 @@ const CategoryCheckOutput: z.ZodType<CategoryCheckResult> = z.object({
 const COVERAGE_CAUSES = ["no-code", "no-tests", "no-coverage-v8", "summary-only", "no-shared-ci", "old-ci", "no-artifact"] as const satisfies readonly CoverageCause[];
 
 const CoverageGateOutput: z.ZodType<CoverageGateReport> = z.object({
-  pass: z.boolean().describe("True when no repository misses its report, and the catalog has one report or more"),
+  state: z.enum(COVERAGE_GATE_STATES).describe("fail: a repository misses its report. no-read: no one misses it, but a read failed or the catalog has no report"),
   reported: z.number().describe("The number of the repositories with a function report"),
   missing: z.array(z.object({ repo: z.string(), cause: z.enum(COVERAGE_CAUSES), ref: z.string().exactOptional().describe("The pin of the old shared CI") })).describe("The repositories with tests and no function report"),
-  unread: z.array(z.object({ repo: z.string(), cause: z.string() })).describe("The repositories with no report after a failed read"),
+  unread: z.array(z.object({ repo: z.string(), cause: z.string() })).describe("The repositories with no report and no good read"),
 });
 
 const FanOutInput = z.object({

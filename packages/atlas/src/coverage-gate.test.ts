@@ -7,7 +7,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
 import { COVERAGE_GATE_METRIC, coverageGate, coverageGateCommand } from "./coverage-gate.ts";
 import { queryOf } from "./query.ts";
-import { Catalog } from "./store.ts";
+import { scanRepoInto } from "./rescan.ts";
+import { Catalog, COVERAGE_NOT_READ } from "./store.ts";
 import { GitRepos } from "./testing/git-repo.ts";
 import { atlasTools } from "./tools.ts";
 
@@ -36,6 +37,7 @@ function catalogOf(name: string, entries: Readonly<Record<string, readonly [root
     const id = catalog.putSnapshot(repo, `${repo}-head`, "2026-12-31T00:00:00Z", "test", facts.files, facts.counts);
     ids.set(repo, id);
     if (reported) catalog.putCoverage(id, report);
+    catalog.putCoverageMiss(id, undefined);
   }
   return { file, catalog, ids };
 }
@@ -43,24 +45,32 @@ function catalogOf(name: string, entries: Readonly<Record<string, readonly [root
 describe("coverageGate", () => {
   it("passes when each repository with tests has a report, and fails when one loses it", async () => {
     const { file, catalog, ids } = catalogOf("lost.sqlite", { a: [tested, true], b: [tested, true], bare: [untested, false], docs: [docs, false] });
-    expect(await coverageGate(queryOf(catalog.db))).toEqual({ pass: true, reported: 2, missing: [], unread: [] });
+    expect(await coverageGate(queryOf(catalog.db))).toEqual({ state: "pass", reported: 2, missing: [], unread: [] });
     expect(await coverageGateCommand(file)).toBe(0);
     catalog.putCoverage(ids.get("b") ?? "", { ...report, functions: [] });
-    expect(await coverageGate(queryOf(catalog.db))).toMatchObject({ pass: false, reported: 1, missing: [{ repo: "b" }] });
+    expect(await coverageGate(queryOf(catalog.db))).toMatchObject({ state: "fail", reported: 1, missing: [{ repo: "b" }] });
     expect(await coverageGateCommand(file)).toBe(1);
   });
 
-  it("does not fail for a read that failed, and names it", async () => {
+  it("gives no-read for a read that failed, and names it", async () => {
     const { file, catalog, ids } = catalogOf("unread.sqlite", { a: [tested, true], b: [tested, false] });
     catalog.putCoverageMiss(ids.get("b") ?? "", "HTTP 500");
-    expect(await coverageGate(queryOf(catalog.db))).toEqual({ pass: true, reported: 1, missing: [], unread: [{ repo: "b", cause: "HTTP 500" }] });
-    expect(await coverageGateCommand(file)).toBe(0);
+    expect(await coverageGate(queryOf(catalog.db))).toEqual({ state: "no-read", reported: 1, missing: [], unread: [{ repo: "b", cause: "HTTP 500" }] });
+    expect(await coverageGateCommand(file)).toBe(1);
   });
 
-  it("fails for a catalog with no report at all", async () => {
+  it("does not say that a repository lost its report when a new scan is not read yet", async () => {
+    const { catalog } = catalogOf("scan.sqlite", { a: [tested, true], b: [tested, true] });
+    scanRepoInto(catalog, "b", tested, [], "2026-12-31T01:00:00Z");
+    expect(await coverageGate(queryOf(catalog.db))).toEqual({ state: "no-read", reported: 1, missing: [], unread: [{ repo: "b", cause: COVERAGE_NOT_READ }] });
+  });
+
+  it("gives no pass for a catalog with no report at all", async () => {
     const { file, catalog, ids } = catalogOf("blind.sqlite", { a: [tested, false] });
     catalog.putCoverageMiss(ids.get("a") ?? "", "HTTP 500");
     expect(await coverageGateCommand(file)).toBe(1);
+    const docsOnly = catalogOf("docs.sqlite", { docs: [docs, false] });
+    expect(await coverageGate(queryOf(docsOnly.catalog.db))).toMatchObject({ state: "no-read", reported: 0 });
   });
 
   it("answers as the tool atlas.coverageGate, with a span, a gauge and a log record", async () => {
@@ -70,7 +80,7 @@ describe("coverageGate", () => {
     capture.register();
     try {
       const answer = await callerOf(atlasTools(queryOf(catalog.db)).module)(["atlas", "coverageGate"], {});
-      expect(answer).toMatchObject({ pass: false, reported: 1, missing: [{ repo: "b" }], unread: [{ repo: "c" }] });
+      expect(answer).toMatchObject({ state: "fail", reported: 1, missing: [{ repo: "b" }], unread: [{ repo: "c" }] });
       const span = (await capture.spans()).find((one) => one.name === "codeatlas.coverage.gate");
       expect(span?.attributes).toMatchObject({ "codeatlas.coverage.reported": 1, "codeatlas.coverage.missing": 1, "codeatlas.coverage.unread": 1 });
       const points = (await capture.metricPoints()).filter((point) => point.name === COVERAGE_GATE_METRIC);

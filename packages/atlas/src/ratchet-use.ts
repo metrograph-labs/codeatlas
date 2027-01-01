@@ -404,6 +404,32 @@ export async function withShared(read: GatesRead, call: GraphqlCall = ghGraphql)
   return { repos, unread };
 }
 
+/** A text that takes the place of one workflow. The place is `<owner>/<repository>/<path>`, for example of a shared workflow. */
+export interface WorkflowReplacement {
+  readonly place: string;
+  readonly text: string;
+}
+
+/**
+ * This function gives the read with `text` in place of the workflow at `place`: in its own repository, and at each pin of
+ * it. Thus a patch of a shared workflow shows its result before the merge. It throws when no repository has the workflow.
+ */
+export function withReplacement(read: GatesRead, { place, text }: WorkflowReplacement): GatesRead {
+  let hits = 0;
+  const swap = (at: string, before: string): string => {
+    if (at !== place) return before;
+    hits++;
+    return text;
+  };
+  const repos = read.repos.map((facts) => ({
+    ...facts,
+    workflows: facts.workflows.map((file) => ({ ...file, text: swap(`${facts.owner}/${facts.repo}/${file.path}`, file.text) })),
+    ...(facts.shared === undefined ? {} : { shared: new Map([...facts.shared].map(([uses, before]) => [uses, swap(uses.slice(0, uses.lastIndexOf("@")), before)])) }),
+  }));
+  if (hits === 0) throw new Error(`No repository has or calls the workflow ${place}.`);
+  return { ...read, repos };
+}
+
 /** This function gives the report of a read. A repository with a workflow that does not parse is in `unread`. */
 export function ratchetUseOf(read: GatesRead): RatchetUseReport {
   const unread = [...read.unread];
@@ -437,18 +463,20 @@ function recordStates({ users }: RatchetUseReport): void {
 }
 
 /** This function reads the repositories of each owner, and gives which ones run the ratchet in a check of the ruleset. */
-export async function ratchetUse(logins: readonly string[] = LOGINS, call: GraphqlCall = ghGraphql): Promise<RatchetUseRead> {
+export async function ratchetUse(logins: readonly string[] = LOGINS, call: GraphqlCall = ghGraphql, replacement?: WorkflowReplacement): Promise<RatchetUseRead> {
   const meter = metrics.getMeter(ATLAS_SCOPE);
   const duration = meter.createHistogram(RATCHET_USE_DURATION_METRIC, { unit: "s", description: "The duration of a read of the repositories that run the ratchet." });
   const started = performance.now();
   let outcome = "failed";
   try {
     return await spanOf("codeatlas.ratchet.use", async (span) => {
-      const read = await withShared(await gatesOfOwners(logins, call), call);
+      const live = await withShared(await gatesOfOwners(logins, call), call);
+      const read = replacement === undefined ? live : withReplacement(live, replacement);
       const report = ratchetUseOf(read);
       outcome = report.unread.length === 0 ? "ok" : "no-read";
-      if (report.unread.length === 0) recordStates(report);
-      span.setAttributes({ "codeatlas.ratchet.use.repositories": report.repositories, "codeatlas.ratchet.use.gated": report.gated, "codeatlas.ratchet.use.requiring": report.requiring, "codeatlas.ratchet.use.ungated": report.ungated.length, "codeatlas.ratchet.use.unread": report.unread.length });
+      // A replay is not the state of the repositories, so it has no point in the gauge
+      if (report.unread.length === 0 && replacement === undefined) recordStates(report);
+      span.setAttributes({ "codeatlas.ratchet.use.replay": replacement !== undefined, "codeatlas.ratchet.use.repositories": report.repositories, "codeatlas.ratchet.use.gated": report.gated, "codeatlas.ratchet.use.requiring": report.requiring, "codeatlas.ratchet.use.ungated": report.ungated.length, "codeatlas.ratchet.use.unread": report.unread.length });
       if (report.unread.length > 0) diagnostic.warn(`${report.unread.length} repositories or owners have no read, so their required checks are not known.`, { "codeatlas.ratchet.use.unread": report.unread.length });
       return { report, repos: read.repos };
     });

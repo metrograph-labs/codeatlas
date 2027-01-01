@@ -282,7 +282,7 @@ The command `codeatlas coverage` reads the coverage of the tests from the CI art
 - An artifact of another format, for example a list of floors, gets a run with no files.
 - The catalog job adds the report to the summary: the repositories with coverage, the lines, the functions, and the exported functions with no hit.
 
-The command `codeatlas coverage --gate` reads only the catalog. It fails when a repository with tests has no function report. A failed read gives a warning, not a fail. The tool `atlas.coverageGate` gives the same answer.
+The command `codeatlas coverage --gate` reads only the catalog. It fails when a repository with tests has no function report. A scan removes the coverage of its snapshot, so the state is `no-read` until the next read. A failed read gives `no-read` too, and only `pass` has the exit code 0. The tool `atlas.coverageGate` gives the same answer.
 
 The report also gives the cause of each repository with no function report. The catalog facts decide the cause, in this order:
 
@@ -435,7 +435,8 @@ No person labels the sample. Thus the reference of Layer 2 comes from facts and 
 - The command `codeatlas categories` gives the same table for a file whose lines have the two labels.
 - The command `codeatlas category-check` draws the same number of functions of each category of a labeler. It then gives the figures from the second labels.
 - The recall of such a draw has the weight of each category (`recallOf`). A category with fewer than 10 checked items has no read.
-- A check names the source of each second label. A label of a person replaces it.
+- A check names the source of each second label. From the first label of a person, only the labels of the person count.
+- The recall and the share of all the functions have no read while a category has no label at all.
 - A person labels a blind sheet of the check (`--sheet`). The command then puts the answers into the field `person` (`--person`).
 - Each precision has the words "against the 3-rater majority, provisional" and a Wilson 95 % interval.
 - The file also gives the share of the hits and misses that a fact settles, and the share that the raters settle.

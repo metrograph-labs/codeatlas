@@ -16,7 +16,9 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 const labelsFolder = new URL("../../../labels/", import.meta.url);
 const file = new URL("purpose-check-1.json", labelsFolder);
-const check = CategoryCheckSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+const live = CategoryCheckSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+/** The check of the repository before the first label of a person, so that a later label does not change these tests. */
+const check: CategoryCheck = { ...live, items: live.items.map((item) => ({ ...item, person: null })) };
 const [first, second] = check.items;
 if (first === undefined || second === undefined) throw new Error("The check is empty.");
 /** A category of the check that is not `category`. */

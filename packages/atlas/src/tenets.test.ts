@@ -30,7 +30,10 @@ function catalogOf(): { catalog: Catalog; ids: Map<string, string> } {
     tool: { "src/b.ts": "export const b = 1;\n" },
     notes: { "README.md": "# Notes\n" },
   })) {
-    ids.set(name, scanRepoInto(catalog, name, repos.with(files), [], SCANNED).snapshot);
+    const { snapshot } = scanRepoInto(catalog, name, repos.with(files), [], SCANNED);
+    ids.set(name, snapshot);
+    // The coverage did read, and it found no report
+    catalog.putCoverageMiss(snapshot, undefined);
   }
   return { catalog, ids };
 }
