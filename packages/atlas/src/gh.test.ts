@@ -135,19 +135,7 @@ describe("the sources of the atlas", () => {
 });
 
 describe("the telemetry of a call", () => {
-  it("has one name for the reads of all files, so that no path, login or commit is in a metric", async () => {
-    const capture = captureTelemetry();
-    capture.register();
-    try {
-      const paths = ["repos/o/r/contents/src/a.ts", "repos/o/r/contents/packages/gh/README.md?ref=main", "/repos/p/q/contents/b.ts"];
-      for (const path of paths) await gh(["api", "-H", "Accept: x", path], scripted([ok("x")]).options);
-      const names = (await capture.metricPoints()).map((point) => point.attributes[RETRY_ATTRIBUTES.call]);
-      expect(new Set(names)).toEqual(new Set(["GET /repos/{owner}/{repo}/contents/{path}"]));
-      expect(new Set((await capture.spans()).map((span) => span.name))).toEqual(new Set(names));
-    } finally {
-      await capture.shutdown();
-    }
-  });
+  const FILE_READ = "GET /repos/{owner}/{repo}/contents/{path}";
 
   it("has one span with the count of its tries, and a metric point for each outcome", async () => {
     const capture = captureTelemetry();
@@ -157,12 +145,16 @@ describe("the telemetry of a call", () => {
     try {
       await gh(["repo", "list", "o"], scripted([failed(GATEWAY), ok("x")]).options);
       await errorOf(gh(["api", "repos/o/r"], scripted([failed(NOT_FOUND)]).options));
+      // The reads of all files have one name, so that no path, login or commit is in a metric
+      for (const path of ["repos/o/r/contents/src/a.ts", "/repos/p/q/contents/b.ts?ref=main"]) await gh(["api", "-H", "Accept: x", path], scripted([ok("x")]).options);
       const spans = await capture.spans();
       // The scope and the names are of the shared retry, so a loop of the atlas in its place fails here
       const { call, outcome, tries, errorType } = RETRY_ATTRIBUTES;
       expect(spans.map((s) => [s.instrumentationScope.name, s.name, s.attributes[tries], s.attributes[errorType], s.status.code])).toEqual([
         [RETRY_SCOPE, "gh repo list", 2, undefined, SpanStatusCode.UNSET],
         [RETRY_SCOPE, "GET /repos/{owner}/{repo}", 1, "client-error", SpanStatusCode.ERROR],
+        [RETRY_SCOPE, FILE_READ, 1, undefined, SpanStatusCode.UNSET],
+        [RETRY_SCOPE, FILE_READ, 1, undefined, SpanStatusCode.UNSET],
       ]);
       // A try that starts again is a record of the logger in the trace of its call. A final failure is only on the span
       const records = await capture.logRecords();
@@ -170,8 +162,8 @@ describe("the telemetry of a call", () => {
       expect(records[0]?.spanContext?.traceId).toBe(spans[0]?.spanContext().traceId);
       const points = await capture.metricPoints();
       const outcomes = (name: string) => points.filter((p) => p.name === name).map((p) => `${p.attributes[call]} ${p.attributes[outcome]}`);
-      expect(new Set(outcomes(RETRY_METRICS.tries))).toEqual(new Set(["gh repo list retried", "gh repo list ok", "GET /repos/{owner}/{repo} failed"]));
-      expect(new Set(outcomes(RETRY_METRICS.duration))).toEqual(new Set(["gh repo list ok", "GET /repos/{owner}/{repo} failed"]));
+      expect(new Set(outcomes(RETRY_METRICS.tries))).toEqual(new Set(["gh repo list retried", "gh repo list ok", "GET /repos/{owner}/{repo} failed", `${FILE_READ} ok`]));
+      expect(new Set(outcomes(RETRY_METRICS.duration))).toEqual(new Set(["gh repo list ok", "GET /repos/{owner}/{repo} failed", `${FILE_READ} ok`]));
     } finally {
       context.disable();
       await capture.shutdown();
