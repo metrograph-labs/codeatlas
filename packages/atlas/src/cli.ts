@@ -117,6 +117,7 @@ import { mcpCommand, toolCommand } from "./tools-cli.ts";
 import { issuesCommand } from "./issues-cli.ts";
 import { notes, printer } from "./print.ts";
 import { fanOutMarkdown, fanOutPlan, type PaidJudgment } from "./fan-out.ts";
+import { fanOutRunCommand } from "./fan-out-cli.ts";
 import { ratchet, ratchetAnnotations, ratchetMarkdown, type RatchetReport } from "./ratchet.ts";
 import { ratchetHistoryCommand } from "./ratchet-history-cli.ts";
 import { ratchetUseCommand } from "./ratchet-use-cli.ts";
@@ -194,6 +195,7 @@ const USAGE = `Usage:
   codeatlas dimensions --db <catalog.sqlite> [--out dimensions.json] [--markdown dimensions.md] [--catalog site-dimensions.json]
   codeatlas formulas --db <catalog.sqlite> --finds <finds.jsonl> [--verdicts <verdicts.jsonl>] [--out formulas.json] [--markdown formulas.md] [--leads leads.md] [--top 30]
   codeatlas fan-out --db <catalog.sqlite> --prompt <version> --model <id> --budget <tokens> [--judged <a.jsonl,b.jsonl>] [--out plan.json] [--markdown plan.md]
+  codeatlas fan-out --run --db <catalog.sqlite> --repos-dir <folder> --approval <id> --rows <judged.jsonl> --ledger <ledger.jsonl> [--approvals <approvals.json>] [--homes <homes.json>]
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
   codeatlas coverage --db <catalog.sqlite> --gate
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
@@ -264,7 +266,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["outside-use", outsideUseCommand],
   ["planned", planned],
   ["formulas", formulas],
-  ["fan-out", fanOut],
+  ["fan-out", (argv) => (argv.includes("--run") ? fanOutRunCommand(argv) : fanOut(argv))],
   ["dimensions", dimensions],
   ["fresh", fresh],
   ["ratchet", ratchetCommand],

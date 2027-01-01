@@ -11,12 +11,19 @@ import { Catalog } from "./store.ts";
 const USAGE = `Usage: codeatlas category-check --labels <labels.jsonl> --db <catalog.sqlite> --out <check.json> [--seed ${CHECK_PLAN.seed}] [--size ${CHECK_PLAN.size}]
        codeatlas category-check --check <check.json> --sheet <sheet.jsonl>
        codeatlas category-check --check <check.json> --person <sheet.jsonl> --out <check.json>
-       codeatlas category-check --labels <labels.jsonl> --check <check.json> [--out result.json] [--markdown result.md]`;
+       codeatlas category-check --labels <labels.jsonl> --check <check.json> [--out result.json] [--markdown result.md]
+       --field area reads the home of each label in place of its category`;
 
 const checkAt = (path: string): CategoryCheck => CategoryCheckSchema.parse(JSON.parse(readFileSync(path, "utf8")));
 
 /** This function gives the value of each line of a file with one JSON value for each line. */
 const linesOf = (path: string): unknown[] => readFileSync(path, "utf8").split("\n").filter((line) => line.trim() !== "").map((line): unknown => JSON.parse(line));
+
+/** This function gives the labels of a file. With the field `area`, the home of the function is its category, so the check gives the figures of each home. */
+function givenOf(path: string, field: string): GivenLabel[] {
+  const rows = z.array(z.looseObject({})).parse(linesOf(path));
+  return z.array(GivenLabelSchema).parse(field === "category" ? rows : rows.map((row) => ({ subject: row["subject"], category: row[field] })));
+}
 
 /** This function writes the blind sheet of the check `path`. It does not write over a file, because a sheet can hold answers. */
 async function writeSheet(path: string, out: string): Promise<void> {
@@ -87,11 +94,12 @@ export async function categoryCheckCommand(argv: readonly string[]): Promise<num
   }
   const size = Number(option("--size") ?? CHECK_PLAN.size);
   const task = db !== undefined && check === undefined && out !== undefined ? "draw" : db === undefined && check !== undefined ? "measure" : undefined;
-  if (labels === undefined || task === undefined || !Number.isInteger(size) || size < 1) {
+  const field = option("--field") ?? "category";
+  if (labels === undefined || task === undefined || !Number.isInteger(size) || size < 1 || !["category", "area"].includes(field)) {
     notes.line(USAGE);
     return 2;
   }
-  const given = (): GivenLabel[] => z.array(GivenLabelSchema).parse(linesOf(labels));
+  const given = (): GivenLabel[] => givenOf(labels, field);
   return await exitOf(
     task === "draw" ? (async () => draw(db ?? "", given(), out ?? "", option("--seed") ?? CHECK_PLAN.seed, size))() : (async () => measure(check ?? "", given(), out, option("--markdown")))(),
   );

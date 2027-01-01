@@ -37,6 +37,7 @@ node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder> 
 node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder with the installed and built clones> --coverage [--packages 12] --markdown coverage-precision.md
 node packages/atlas/src/cli.ts formulas --db catalog.sqlite --finds labels/finds-1.jsonl --verdicts labels/formulas-1.jsonl --markdown formulas.md
 node packages/atlas/src/cli.ts fan-out --db catalog.sqlite --prompt purpose-home/1 --model <id> --budget <tokens> --judged labels/pilot-1.jsonl,labels/subset-1.jsonl --markdown plan.md
+node packages/atlas/src/cli.ts fan-out --run --db catalog.sqlite --repos-dir <folder> --approval <id> --rows judged.jsonl --ledger ledger.jsonl
 node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --markdown facts.md [--cache <facts.jsonl>] [--files sources|published]
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
@@ -201,7 +202,7 @@ On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the
 
 ## Tools for agents
 
-An agent can ask the catalog in place of reading the code again. The tools change nothing, except `atlas.rescan` and `atlas.issueSync`. Most of them read the catalog.
+An agent can ask the catalog in place of reading the code again. The tools change nothing, except `atlas.rescan`, `atlas.issueSync` and `atlas.fanOutRun`. Most of them read the catalog.
 
 | Tool | Answer |
 | --- | --- |
@@ -211,6 +212,7 @@ An agent can ask the catalog in place of reading the code again. The tools chang
 | `atlas.near` | The near copies of one function: the functions that differ from it by some statements. |
 | `atlas.nearPairs` | The pairs of near copies in all repositories, the most common code first. |
 | `atlas.fanOut` | The next model judgments under a budget of tokens. It starts no model. |
+| `atlas.fanOutRun` | The run of these judgments, under an approval of a person. Only the command line has it, because it uses tokens. |
 | `atlas.homes` | The functions outside their homes of the map of homes. |
 | `atlas.importers` | Each import of a specifier. |
 | `atlas.findings` | The findings of one repository: the functions over the limit, and the functions that are there more than one time. |
