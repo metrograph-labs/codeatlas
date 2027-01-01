@@ -1,0 +1,377 @@
+[
+ {
+  "area": "statistics",
+  "title": "Statistics",
+  "covers": "quantiles, medians, means, SD, bootstrap intervals, sign and permutation tests, Holm, Wilson, Brier, calibration, correlation, noise floors, fits of laws to values, likelihoods, mixtures, information gain and the expected value of an answer (the rank of questions by a loss)"
+ },
+ {
+  "area": "random",
+  "title": "Seeded random and generated inputs",
+  "covers": "seeded random numbers, seeds from names, hashes for seeds, canonical JSON (RFC 8785) and content hashes (SHA-256, also of raw bytes and incremental over a stream of chunks), draws, input families with dimensions and ranges"
+ },
+ {
+  "area": "bench",
+  "title": "Benchmarks and speed gates",
+  "covers": "the bench harness: a fresh process per case, the order turned each round, A/A pairs, the CPU model, paired-time records, speed gates, determinism gates, a probe of the memory bandwidth of a browser or of Node (entry /bandwidth: it predicts the tokens per second of a local language model)"
+ },
+ {
+  "area": "capacity",
+  "title": "Performance and capacity models",
+  "covers": "the cost of one request in CPU time, memory, garbage collection time, event-loop lag and network bytes, as laws over each load variable (request rate, size and duration, concurrency, heap size, process age), for Node, the service runner and each app; the knee of each law; the scale rule of a service (the load at which it needs one more instance, and the memory and CPU of each instance), with intervals"
+ },
+ {
+  "area": "test-generation",
+  "title": "Test helpers and test generation",
+  "covers": "property tests on fast-check, pairwise and covering arrays, metamorphic relations, chaos and load schedules, shared test fixtures, the capture of the OpenTelemetry SDK and the propagation gate for tests, mutation testing and coverage (@mark1russell7/rigor-mutation and the reusable workflow reusable-mutation.yml of template)"
+ },
+ {
+  "area": "exact-math",
+  "title": "Expressions and exact arithmetic",
+  "covers": "expression documents, exact rationals, floats with error bounds, intervals, robust geometric predicates (orientation, in-circle, segment intersection), exact linear algebra over rationals (solve, rank, null space) and linear programs (an exact simplex, lexicographic objectives, a certificate with each result: a dual, a Farkas ray or an unbounded direction); integers and primes (@mark1russell7/integer): modular arithmetic on bigint (modpow, inverse, CRT), sieves, primality tests (BPSW), prime certificates (Pocklington, Lucas) and fast exact convolution (NTT)"
+ },
+ {
+  "area": "external-solvers",
+  "title": "External math solvers",
+  "covers": "SAT solvers (CaDiCaL, kissat), nauty and GAP as adapters: argv through @procedures/shell and no shell, each solver out of process, so GPL tools stay outside our code; the pure writers and parsers of their formats (DIMACS CNF, graph6, GAP output) with no process; the check of each answer (a SAT model by evaluation, an UNSAT claim by its DRAT or LRAT proof)"
+ },
+ {
+  "area": "units",
+  "title": "Amounts with units",
+  "covers": "amounts in typed units, exact conversion factors between units, the text of an amount with its unit (format gives $1,234.56 or 12.50 CHF, and formatOnScale gives 1.5 KiB)"
+ },
+ {
+  "area": "state-machines",
+  "title": "State machines and timers",
+  "covers": "state machines as data, closed forms of their timers, clocks (a real clock and a test clock, @mark1russell7/algebra/clock), civil time (the local time of an instant in an IANA time zone, calendar dates, the en-US text of a day in a zone: dayText gives Dec 3 or Thu, Dec 3, 2026, 2:05 PM, daily and weekly windows across midnight, the next boundary of a window), failure detection, recovery and trace replay"
+ },
+ {
+  "area": "service",
+  "title": "Services and servers",
+  "covers": "a service declared as data, its lifecycle and checks, jittered loops, backoff and retries, and concurrency on the clock of algebra: channels, select, tickers, time-outs, worker pools, pipelines, fan-in and fan-out (service); the arbiter of a level as data (local, dedicated or elected): one writer of a log, with an epoch for each new writer (entry /authority of service, planned); a service as a graph of typed nodes (clients, servers, routes, consumers and schedules): a type registry, the start and stop order from the edges, the dependencies that each handler gets and the readiness of each node, and one schedule source (a loop, a fixed rate or cron) with an overlap rule (the format service/2, planned); the HTTP, WebSocket and MCP host of procedures (peer)"
+ },
+ {
+  "area": "procedures",
+  "title": "Typed calls and MCP tools",
+  "covers": "procedures as data: one typed call model in process, over HTTP, WebSocket, CLI and MCP, with streaming and middleware"
+ },
+ {
+  "area": "eventlog",
+  "title": "Event logs and streams",
+  "covers": "durable events as data: the envelope (CloudEvents 1.0 with the workspace, the partition key, the position, the trace context and the causation and correlation ids), the catalog of event types as data (schema versions, key fields, owner, the producers that can append each type, scope rule, retention rule); the log on the typed event logs of @mark1russell7/sqlite, one table for each file; append, read from a position, consumer positions with ack, at-least-once delivery; later the follow as a streaming procedure on @procedures/peer, the idempotence helper, dead letters as data, the outbox of a producer and the retention sweep"
+ },
+ {
+  "area": "files",
+  "title": "Paths and files on Node.js",
+  "covers": "the atomic write of a file and a rename with a retry for Windows (entry /atomic), paths, home folder expansion, a path inside a folder, finding a file up the folders, glob matching, file walks with excludes, archives (entry /archive: ZIP reading with inflateRaw, CRC and size limits; tar and gzip planned), URL paths (entry /url-path, no node: import: no end slash, a join, a path under a base path): plain functions on node: modules only, for each general package. @procedures/fs builds on them"
+ },
+ {
+  "area": "apps",
+  "title": "Apps as data",
+  "covers": "an app as a manifest (app/1): the parts that each app states and the powers that it uses (a page is one power); the checks of a manifest; the read of a manifest from a folder; the procedures apps.list, apps.read, apps.check and apps.save, with the store adapter as a parameter"
+ },
+ {
+  "area": "access",
+  "title": "Access: roles, grants and the scope of each read",
+  "covers": "the rights of a principal (a user, a verified email, a group, each signed-in user, anyone) on a scope: access lists, owners, roles, grants, rights that imply other rights, conditions over a document, the policy of an app as data and the output filter of a host; the scope rule of each read procedure as data (by workspace, by role, owner only, public) and the check that fails a read with no rule; the needs of an app (the rights that it asks for) and the rights of each call, which the needs of the app and the roles of the caller both give (planned); the changes of members, roles and grants as procedures, each one checked by the same engine and kept as an event (planned)"
+ },
+ {
+  "area": "identity",
+  "title": "Sign-in, people and workspaces",
+  "covers": "the sign-in of a person with GitHub, Google and passkeys, sessions, agent tokens, and a request hook that gives the principal of each call (@procedures/better-auth); people and workspaces as records (planned): a person with their emails and groups, the workspaces and their members, invites and guests, the workspace of each call, with the store adapter as a parameter"
+ },
+ {
+  "area": "datastores",
+  "title": "Datastores and their catalogs",
+  "covers": "the catalog of a store as data (tables, columns and links with stable ids), the typed changes of a catalog, the adapter contract with its capability list, the contract tests, the planner that splits a query between a store and the core, and the adapters of SQLite, document stores and graph stores"
+ },
+ {
+  "area": "tables",
+  "title": "The store of tables, and queries over it",
+  "covers": "tables as data: a catalog of tables with typed columns (with units), keys, the workspace of each row and the source of each row (the commit, the run, the time); the rows in a standard SQL engine (SQLite first, DuckDB later), not an engine of ours; the procedures tables.list, tables.read, tables.query and tables.change, with the store adapter as a parameter; a query is a query/1 document of coeval, compiled to SQL, with the reference evaluator of coeval as the oracle of a differential test; derived columns as vex formulas; a stored query with its result as the record of a decision"
+ },
+ {
+  "area": "sync",
+  "title": "Offline use and sync of collections",
+  "covers": "collection storages with one interface: in memory, a JSON file, IndexedDB, SQLite with a change log, the collection procedures of a server (ApiStorage) and a local cache with a remote copy (HybridStorage); the local copy of a browser app with reactive queries (SignalDB); the program store of procedures as data; edits and drafts with no network that sync when the network comes back, and the merge rule of each data shape (by field, by row, a set that only grows) (planned)"
+ },
+ {
+  "area": "comments",
+  "title": "Comments and threads",
+  "covers": "comments as records: a comment on a target (a document, a row of a table, a node, a range of text, a point on a board) by the id of the target and a JSON Pointer; threads of replies, resolve and reopen, edits with their history, mentions, reactions, the read and unread mark of each person; the procedures comments.list, comments.add, comments.edit and comments.resolve, with the store adapter as a parameter"
+ },
+ {
+  "area": "presence",
+  "title": "Presence and shared edits",
+  "covers": "who is on a document now: a heartbeat of each person with a time-out, their view, cursor and selection, and typing marks; the live stream of presence and of the changes of a shared document on @procedures/peer (WebSocket), with a mailbox and a long poll as the fallback; shared edits: the typed changes of many people on one document, put in order and merged live by the change algebra of its type"
+ },
+ {
+  "area": "backups",
+  "title": "Content-addressed storage and backups",
+  "covers": "a content-addressed blob store (the id of a blob is the SHA-256 of its bytes) with store adapters (a local folder, the S3 API: Backblaze B2 first); snapshots of a folder or a stream as a manifest of blob ids, sizes and times; encryption of each blob and of the manifest with a key given as input (AES-256-GCM); replication of a store to a second store; retention rules as data (keep daily, weekly, monthly); restore; the verify check: each manifest entry has its bytes in each copy, with the right hash. The core names no app and no data kind"
+ },
+ {
+  "area": "media-documents",
+  "title": "File uploads and media documents",
+  "covers": "uploads as media documents: a small JSON record with a table of its files (`$media`: an id that is the SHA-256 of the bytes, a JSON Pointer into `$data`, the type, the size and a state: pending, partial, complete, embedded or linked), stored at once; then each missing file streams in parallel, in chunks that resume after a cut; a content-addressed blob store; the procedures on @procedures/peer"
+ },
+ {
+  "area": "system-io",
+  "title": "Files, commands, git, GitHub and npm",
+  "covers": "file and JSON writes as procedures, globs, safe commands with argv and no shell, git, the GitHub CLI and API, npm registry lookups and the use measures of a package (weekly downloads, dependents from deps.dev, jsDelivr hits, each a pure request builder and extractor with the fetch as a parameter), HTTP requests, the frame and CSP rules of a response, JSON, YAML and CSV, environment variables"
+ },
+ {
+  "area": "package-id",
+  "title": "Package identities and versions",
+  "covers": "package URLs (purl): parse, format and normalize for each type of the purl spec (npm, PyPI, Maven, Go, Cargo, NuGet, gem, Debian, RPM, Docker, GitHub and the rest); version ranges as data (vers); the version order of each ecosystem (SemVer, PEP 440, Maven, Debian, RPM, Go); the map between the ecosystem names of OSV, purl and each registry: plain functions with no fetch"
+ },
+ {
+  "area": "headless-browser",
+  "title": "Headless browser runs",
+  "covers": "finding the browser of the system and its profiles, reading the bookmark files of a profile, a headless run with argv, a temporary profile, a time limit and a signal, and its output: PDF files, screenshots in PNG or JPEG, page text"
+ },
+ {
+  "area": "ocr",
+  "title": "Text of scanned pages and images (OCR)",
+  "covers": "the text of a page: the text layer of a PDF page first (pdftotext), and OCR only for a page with no text layer; OCR of an image or a PDF page with a local engine as an adapter (tesseract first, with argv and no shell), a PDF page to an image (pdftoppm or a headless browser run); each line and word with its text, a confidence from 0 to 1 and its box; the pure parser of the engine output with no process; finding the engine on the host"
+ },
+ {
+  "area": "speech",
+  "title": "Speech to text, transcripts and voices",
+  "covers": "the text of a recording: speech to text with a local engine as an adapter (whisper.cpp first, with argv and no shell), in batch and as a live stream of chunks; a transcript as data: each segment with its speaker, start, end, text and a confidence from 0 to 1; one track for each speaker, merged by time; the pure parser of the engine output with no process; finding the engine and its model files on the host; a voice (text to speech) with a local engine as an adapter, as an audio stream for an agent in a call, a GPL engine only out of process"
+ },
+ {
+  "area": "rtc",
+  "title": "Real-time calls (WebRTC)",
+  "covers": "calls in the browser between people and agents: the signal model as data (hello, offer, answer, candidate, bye), perfect negotiation (the polite and the impolite peer) as a pure state machine with no browser, a peer mesh on RTCPeerConnection with its media tracks (entry /browser), the relay of signals as procedures on @procedures/peer (a room, its members, a mailbox with a long poll), the ICE servers as input data"
+ },
+ {
+  "area": "notifications",
+  "title": "Push, text and voice notifications",
+  "covers": "the request builder and the response extractor of each notification service, with the fetch as a parameter: ntfy, Pushover (the emergency priority with retry and expire, receipts, cancel), Twilio (text messages and voice calls); the send procedure"
+ },
+ {
+  "area": "kubernetes",
+  "title": "Kubernetes operations and cluster watch",
+  "covers": "Kubernetes commands as procedures: kubectl and helm as adapters (argv through @procedures/shell, no shell), the pure parsers of their JSON output with no process; the request builders of the Kubernetes API with the fetch as a parameter (get, list, apply, delete, and a watch as a stream of events); the records of a cluster as data (nodes, namespaces, workloads, pods, services, their state and events); the pure writers of manifests from records (NetworkPolicy, Role and RoleBinding). The steps of a workflow and a live map of a cluster use these records"
+ },
+ {
+  "area": "desktop",
+  "title": "Desktop apps on Electron",
+  "covers": "the safe defaults of the main process: the content security policy, window options with sandbox and context isolation, navigation and window-open rules, permission denial, the app:// protocol that serves a folder, Chromium net error codes, typed IPC checks"
+ },
+ {
+  "area": "cli",
+  "title": "Command-line arguments",
+  "covers": "argument parsing and the help text of command-line tools, from a schema"
+ },
+ {
+  "area": "data-structures",
+  "title": "Collections and graphs of dependencies",
+  "covers": "lists, deques, maps, trees and heaps; DAGs, cycles, topological order, strongly connected components, the minimum hitting set (the vertex cover of a hypergraph); integer range sets (RangeSet: normalize, add, remove, the missing ranges, a chunk plan on a grid); the typed event emitter that evented collections use, for events inside one process (a durable event goes to the event log, @procedures/eventlog). @procedures/collections and @procedures/dag are the same code as procedures: new code goes to @mark1russell7/collections"
+ },
+ {
+  "area": "optional",
+  "title": "Optional values and results",
+  "covers": "a value that is present or absent, and Result, a value or an error (1.2.0), with the functor and monad laws; typed reads of unknown values (entry /read, 1.5.0): the record check isRecord, field readers that give undefined on a wrong type, decoders that give a Result with the path of the bad field; the check of a value against a JSON Schema of draft 2020-12, with the same Result and path of the bad field (entry /schema, planned)"
+ },
+ {
+  "area": "geometry",
+  "title": "Geometry and layout records",
+  "covers": "points, boxes, segments, tolerances, space-filling curves (Hilbert, Moore, Morton) on a grid, 3D points, boxes and transforms (planned), the input and record formats of the layout engines, converters"
+ },
+ {
+  "area": "geography",
+  "title": "Places on the Earth",
+  "covers": "WGS84 points (latitude and longitude), great-circle distance and bearing, the destination from a point, a point in a polygon on the Earth, polygon overlap, buffers, bounding boxes, geohash, GeoJSON, the simplification of regions, map projections (planned entry /projection: WGS84 to a plane and back, Web Mercator and a local projection for a small area, the scale factor at a point): plain functions"
+ },
+ {
+  "area": "cartography",
+  "title": "Maps for print and screen",
+  "covers": "a map as data: a frame (a box, a scale and a paper size), layers (a filter and a style for each), black-and-white print styles (dashes and hatches), the render to SVG, a scale bar, a north arrow and the attribution of each source with its license; add-ons for a topic (a layer set and a style), the first is emergency maps (shelters and evacuation zones)"
+ },
+ {
+  "area": "strategy-space",
+  "title": "Strategy spaces and grammars",
+  "covers": "a strategy space as data (stages, options, typed params, constraints), config checks and config ids, counts, grids and seeded samples of a space, the operator format strategy-operators/1, combinators as terms (portfolio, sequence, fallback, product), the distinctness gate"
+ },
+ {
+  "area": "search",
+  "title": "Search and optimization over a space",
+  "covers": "search over a strategy space: sweeps, genetic algorithms, many objectives and Pareto fronts, hard and soft constraints, a seed for each run, a record of each evaluation"
+ },
+ {
+  "area": "scheduler",
+  "title": "Scheduling work on shared resources",
+  "covers": "one scheduler engine: resources (workers, the tokens of each account, paid CI minutes, memory), a tree of queues with shares (a workspace, a focus area, an item), jobs with a size distribution, needs and dependencies, policies as data, one pure tick, the replay of a pick history, and a simulator (a Monte Carlo over the dependency graph: the value curve with bands, its velocity and acceleration, and the worth of each item by a run with it and a run without it)"
+ },
+ {
+  "area": "market",
+  "title": "Products, offers and price history",
+  "covers": "a live catalog of products with the offers of many sellers, the price of each offer over time, trends, one adapter for each seller (the official API first); the supply resources of a buy list (water.*, food.*, fuel.*) and the cited facts of each product (calories, the cook water and time of a dry food, the fuel rate of a stove, the energy of a fuel)"
+ },
+ {
+  "area": "stock",
+  "title": "Stock with due dates",
+  "covers": "lots of items with their due dates, due rules as data (an add-on dataset gives the defaults of each kind of item), first expiring first out, rotation dates, the count of each item over time; the log of each change is an append-only collection"
+ },
+ {
+  "area": "cluster-design",
+  "title": "Computer cluster design",
+  "covers": "part classes and fit rules (socket, memory type, power supply), runner capacity, watts, heat, noise, the load of a design on each circuit (the circuit math comes from electrical), as formulas with units over a configuration"
+ },
+ {
+  "area": "ci-runners",
+  "title": "Self-hosted CI runners",
+  "covers": "a dispatcher of one-job runners: sources of queued jobs, trust rules as data, a provider that makes one machine for each job (Proxmox first)"
+ },
+ {
+  "area": "system-stack",
+  "title": "System stacks, their risks, spend and copies",
+  "covers": "a system stack as data: each part (service, provider, account, host, network, power feed, person, secret) is a record with its needs and its failure domain; risks as queries over it (the parts whose failure stops a function, the failures a function survives, the chance that it works, a gate); the cost of each part with plans, prices and hard monthly limits (stack-spend), and spend options with their costs as intervals, the exact payment and balance of a loan and the choice of buys under a cash limit and a monthly limit (entry /capital of stack-spend: loan terms are input facts, never advice); OpenTofu files from the records with a cost gate before the files exist, and the resource schemas of each provider (from tofu providers schema -json) as data that check each field before the files exist (stack-tofu); the live lists of the parts from their sources, with a gate on old records (stack-feeds); the placement of the parts as a query, with the chance, the cost and the front of the two (stack-placement); the setup inside a host from the records, as typed steps in the order of the needs and a POSIX script that checks before it changes (stack-setup); stores, draws and converters (a device that changes one resource into another), with the endurance and the shortfall of each resource at each level of load, in stack-endurance: one query gives the battery minutes of a cluster and the days of water of a building; hazard cases as data, an add-on dataset (stack-hazards): the parts that each case cuts and the law of the duration of each cut, each with its source and license, or no read; the need rates of draws as data, an add-on dataset (stack-needs): the daily need of each person by age, sex and activity (food calories first, from the Dietary Guidelines for Americans; water next), each with its source and license, and the join of a buy list and a household into the draws of a layer"
+ },
+ {
+  "area": "3d-stages",
+  "title": "3D stages and marks",
+  "covers": "the stage on three.js for any scene (camera and named views, picking, themes), the camera maths with no browser, the shared marks of the viewers (a point on a surface, a run along a wall, a heat map on a floor) and a globe of areas and places over time. Composable views: lenses with named knobs, a pure model, lanes and one shared timeline"
+ },
+ {
+  "area": "boards",
+  "title": "Drawing boards",
+  "covers": "a board document as data (shapes, arrows, text, sticky notes, layers), its checks and its typed changes (the change algebra of a board); its versions and proposals (a set of changes against a version that a person keeps or drops one by one) use the entry /versions of coeval"
+ },
+ {
+  "area": "room-view",
+  "title": "3D room viewer",
+  "covers": "the core of a room model: rooms, walls, openings, placed objects and anchors, with no topic. Each topic is an add-on package in the same repository, with its records on the anchors, its checks, its Vex formulas and its marks: electrical first, then plumbing, light and sound. The add-ons do not know each other. The viewer maps the records to the marks of visuals"
+ },
+ {
+  "area": "electrical",
+  "title": "Electrical circuits and loads",
+  "covers": "circuits, breakers, outlets and loads as data, the continuous-load check, and the formulas with units from quantity. The root entry has no browser. The entry /add-on is the add-on of room-view, the entry /marks has the marks of a room, and the entry /schema reads a layer from JSON"
+ },
+ {
+  "area": "packing",
+  "title": "Rectangle packing",
+  "covers": "shelf, guillotine, skyline and max-rects strategies, push cascades, measures of a placement"
+ },
+ {
+  "area": "edge-routing",
+  "title": "Edge routing",
+  "covers": "edge routers for node-link diagrams: trunks, bundles, plugs and zoom levels"
+ },
+ {
+  "area": "graph-layout",
+  "title": "Graph and tree layout",
+  "covers": "a layout for each container of a graph or tree, with boxes and routed edges for any renderer"
+ },
+ {
+  "area": "text",
+  "title": "Text measurement and line breaking",
+  "covers": "Unicode segmentation, text widths from font tables, line breaking, incremental relayout after edits"
+ },
+ {
+  "area": "plain-text",
+  "title": "Plain text helpers",
+  "covers": "escaping for HTML, attributes, regular expressions and Markdown, case conversion, padding and truncation, templates, English word forms (plurals, lists), the text of a thrown value (it never throws), the redaction of known secrets in a text (the raw form, the URL form and the Basic form), a printer of lines and tables to injected streams (entry /print: the output of a CLI for a person; a diagnostic goes to a log record of otel-ts), a BM25 search of a set of texts with no index server (entry /bm25), a strict base64 and base64url codec (entry /base64, planned), a class-name join (entry /class-names). Escaping comes first"
+ },
+ {
+  "area": "vectors",
+  "title": "Dense vectors and nearest-neighbour search",
+  "covers": "embedding vectors of any source (texts, images, the nodes of a graph) as data: unit vectors, distances (cosine, dot product, Euclidean), 8-bit codes with one scale for each vector, the exact rank by a flat scan with a top-k heap, an approximate index (HNSW) for the larger rungs with a recall gate against the exact rank, the fusion of ranks (reciprocal rank fusion, also of a BM25 rank), and index formats that hold the id of the model and the count of numbers, so that a query from another model is refused. Plain functions with no I/O: a model outside gives the vectors"
+ },
+ {
+  "area": "guidebook",
+  "title": "Guidebooks of cited knowledge",
+  "covers": "a core of cited units (a quote, a summary or a fact), each with its source, its license and a source gate; add-ons for plans (steps keyed by a case and a phase), for topics (a graph of prerequisites) and for a library (the catalog of offline bundles: each bundle a cited source with its size, license, version and checksum; a model bundle is a local language model with its quantization, its memory need and its measured tokens per second, and the fit query gives the models that run on each device of a household)"
+ },
+ {
+  "area": "language-models",
+  "title": "Local language models",
+  "covers": "a language model as procedures (a completion with tools, a stream of the answer, a structured answer) through the Anthropic Messages API; a local model as a baseUrl of the same procedures, because llama-server serves /v1/messages; the parser of llama-bench JSON into tokens per second (parseLlamaBench, from 0.68.18); embeddings (planned: an embed procedure of its own on the OpenAI-shape embeddings endpoint of llama-server, sent in batches; each result names the model, the count of numbers and the role, query or document, because many models want a different prefix for each; a long text is split first by plain-text, entry /passage). The vector index of the embeddings is in the area vectors. The model bundle record and the fit query are in guidebook (the package guidebook-library), the bandwidth probe in rigor-bench (entry /bandwidth), the search of cited units in plain-text (entry /bm25). An offline answer cites its units"
+ },
+ {
+  "area": "language-kernel",
+  "title": "Declarative languages",
+  "covers": "documents in envelopes, evaluators found by a ladder, parsers, incremental schedulers; document versions and proposals, generic over the change algebra of a document type (entry /versions, planned): version documents, the replay at a version, proposals with one decision for each change, the decide that applies the kept changes, the conflict rule and the checks, with no I/O. Boards, page documents and the proposal records of a site use this one core: do not grow a second one. Queries over tables as documents (entry /query): the query/1 document, its checks and its reference evaluator. The store of tables that runs them is the area tables."
+ },
+ {
+  "area": "workflows",
+  "title": "Workflows as documents",
+  "covers": "a workflow as a document of coeval: triggers, jobs, steps that call procedures, the data between them, conditions, matrices and references to secrets (workflow); its runner: the order of the jobs, a grant check at each effect, a record of each run and a resume that replays its record (workflow-runner); the GitHub Actions add-on: the YAML of GitHub to documents and back (workflow-github); a cron of stored programs: schedules as procedures and a scheduler that a host starts, with an injectable clock and no overlapping runs (@procedures/schedule)"
+ },
+ {
+  "area": "formulas",
+  "title": "Formulas over records",
+  "covers": "typed spreadsheet formulas evaluated at each record, tree node or grid cell; domains for vectors, colors, angles and numbers"
+ },
+ {
+  "area": "reactive-ui",
+  "title": "Reactive expressions and rendering by type",
+  "covers": "the reactive node store and expressions of render, its viewer; splay renders any data with a viewer for each type; the context pool: the action ring of a node (the actions of each type as a tree of data, one ring for each level with a back circle, the open path, the parent chain, the geometry of the ring, its styles watch, bar and standard), with no framework in its core"
+ },
+ {
+  "area": "browser-monitoring",
+  "title": "Observability and context",
+  "covers": "OpenTelemetry for browsers and Node services, and the one context of logs, metrics and traces: trace and baggage in process and across calls (otel-ts, its /context and /node entries); metric readings on demand: a pull reader with no timer and no export, and each series of a collection as a reading with its time and value (entry /pull of otel-ts); meter combinators on the API types: a fan-out to two meters, a forwarding meter and a meter that does nothing (entry /meters of @mark1russell7/lag); main-thread lag, long tasks, Web Vitals, the page lifecycle, async context in browsers; the receiving side: an always-on OTLP sink that stores logs, metrics and traces in SQLite with retention rules as data and answers by query (@mark1russell7/otel-sink, on npm since 0.1.4, in the otel-ts repository: its store is @mark1russell7/sqlite, its runner @mark1russell7/service); the views of the sink in a browser: traces with a waterfall, logs, metrics and profiles on the Grafana UI packages with no Grafana server, mounted by one call mount(element, { query }) (@mark1russell7/otel-sink-ui, on npm since 0.1.0, in the otel-ts repository)"
+ },
+ {
+  "area": "repo-structure",
+  "title": "Repository structure, CI and conventions",
+  "covers": "new repositories and packages, the CUE presets, shared CI workflows, the API report, import boundaries, the conventions check, the release and status pages, the browser check of a built site (site-pages check), the offline shell of a built site (entry /offline of site-pages: manifest, service worker, the offline check), the React kit of a docs site (entry /react of site-pages: the theme, the content registry, the sidebar, callouts, tabs, the page footer, react.css), the build tools of a docs site (the root entry of site-pages: static routes, prerender in a browser, head tags, JSON-LD, Open Graph images, the sitemap, robots.txt, font preload)"
+ },
+ {
+  "area": "prose",
+  "title": "Prose rules",
+  "covers": "the ASD-STE100 writing rules for Markdown and doc comments"
+ },
+ {
+  "area": "machine-resources",
+  "title": "Memory and jobs on one computer",
+  "covers": "leases of memory and processors for jobs, queues of heavy jobs, alerts"
+ },
+ {
+  "area": "local-database",
+  "title": "Databases on one computer",
+  "covers": "SQLite through node:sqlite: WAL, synchronous and busy-timeout settings, migrations by user_version or by a version for each part of a file, BEGIN IMMEDIATE transactions, read transactions on one snapshot, typed append-only event logs as grow-only sets, the prune of a log by type and time with a low-water time and a record of each prune (a prune does not lower the head, and a log gives no position two times) and the redaction of one event that keeps its id (planned), the fault kind and the action of each SQLite error, recovery of a broken or stuck file (integrity check, quarantine, salvage of a log, snapshot), the filter of the experimental warning"
+ },
+ {
+  "area": "releases",
+  "title": "Release order of the packages",
+  "covers": "the npm release and update plan in dependency order, provenance checks"
+ },
+ {
+  "area": "duplication",
+  "title": "The duplication atlas",
+  "covers": "function shapes, clone classes, shared names and packages by purpose over all public repositories, and the static analysis of code for bugs, also in the repositories of others"
+ },
+ {
+  "area": "web-crawling",
+  "title": "Web crawling and API clients",
+  "covers": "polite fetches with robots.txt and one request per site, a store of fetched pages, the host schedule and the action for each outcome (succeed, park until, stop for, count a failure), polite calls of documented APIs (each method, a body, no page store), OAuth 2.0 client-credentials tokens (one grant in flight, a margin before the end, a drop after a 401)"
+ },
+ {
+  "area": "alerts",
+  "title": "Alerts from many sources",
+  "covers": "one event format based on CAP (the Common Alerting Protocol), a source adapter for each feed (describe, fetch, map, check), the merge of duplicate reports into one incident (idempotent and order-free), priority as a calculation, routes over channels with acknowledgement and escalation, the health and coverage of each source, the fault suite of the pipeline"
+ },
+ {
+  "area": "network-labs",
+  "title": "Network labs and fault injection",
+  "covers": "labs of real software on false networks: Docker topologies of clients, routers and proxies as data, faults at layers 3 and 4 in the network namespace of a container (iptables rules and tc netem from a sidecar with NET_ADMIN, the toxics of Toxiproxy), replicated groups, kind clusters with faults in the namespaces of pods, observations on one monotonic clock; planned tiers: routed fabrics in containerlab, VMs with a kernel for each node, k3s"
+ },
+ {
+  "area": "network-names",
+  "title": "Network names and addresses",
+  "covers": "host names and domain names: the canonical form (lower case, no final dot, no brackets), the label rules of RFC 1123, IDN to punycode and back, special-use names (RFC 6761: .onion, .local, .localhost, .test), the registrable domain from the Public Suffix List (an add-on dataset with its license), the host of a URL or a bare text (no scheme, path or www.); IPv4 and IPv6 addresses, their canonical forms and classes, CIDR sets: plain functions with no fetch and no DNS lookup"
+ },
+ {
+  "area": "network-diagnosis",
+  "title": "Network diagnosis",
+  "covers": "the cause of a network fault at each layer (link, Wi-Fi, IP and routes, DNS, TCP, TLS, HTTP, the path through providers) and the next step: probes as adapters that give typed facts, a catalog of faults as data, the probability of each cause from the facts, the next probe by its expected information gain, the estimators of jitter, loss, delay variation, retransmission time-out and bandwidth"
+ },
+ {
+  "area": "ontology",
+  "title": "Ontologies and claims",
+  "covers": "a grammar of kinds and relations, a registry, claims under conditions, the codegen of SQLite, DuckDB and JSON Schema from the kinds, a drift test between the kinds and each store, and a general spine (entity, kind, relation, classification, claim, facet, quantity). The core names no topic: each topic is an add-on with its kinds. The kinds of canon are an add-on. Amounts with units come from quantity, civil time from algebra. The schema of the data of an event type can come from a kind, through the JSON Schema codegen."
+ }
+]

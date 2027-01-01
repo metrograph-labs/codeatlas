@@ -362,13 +362,27 @@ A fact about a subject that tells of a problem or a risk.
 | `input_tokens`, `output_tokens` | integer | The cost. |
 | `at` | time | |
 
-The command `codeatlas fan-out` plans the next judgments (`fan-out.ts`). It starts no model, and the table is not built yet.
+The command `codeatlas fan-out` plans the next judgments (`fan-out.ts`). It starts no model. The option `--run` sends the plan to a model (`fan-out-run.ts`). The table is not built yet: a file with one line for each judgment keeps them.
 
 - `labels/pilot-1.jsonl` and `labels/subset-1.jsonl` keep the paid judgments, so a new database does not pay again. A row with no `prompt` has the version `purpose-home/1`.
 - The population is the population of the sample: one function for each `renamed` hash. A function that only moved, or that only got another name, keeps its judgment.
 - The function with the most copies comes first. The plan stops at the first function that does not fit in the budget.
 - The estimate uses the measured cost of the first run: 1,290,881 tokens for 25,076 lines.
 - The command has no default budget. A person approves the number.
+
+The run obeys these rules:
+
+- It starts only with an approval of `labels/fan-out-approvals.json`. An approval has an id, the prompt version, the model, the tokens, the file of its ledger, the person and the day.
+- The text of the prompt is in `fan-out-prompt.ts`. Its version is `purpose-home/2`, and a test pins the hash of the text. A new text gets a new version, so the run pays again.
+- The ledger has a line before each call, with the estimate, and a line after it, with the used tokens. A call that stopped with no count keeps its estimate.
+- The run refuses a file of judgments with more rows of the approval than its ledger counts. Thus a lost ledger does not give the tokens a second time.
+- The run stops before a batch that does not fit in the approval. The estimate has the text of the prompt and the cost of the lines. That cost is from the first run, or from this approval when it is higher. Only the last call can use more than its estimate.
+- The next run continues from the judgments and the ledger. It sends only the functions with no judgment of this prompt and model. A second run on the same ledger stops, because the first one holds the file `<ledger>.lock`.
+- The run stops at the first failed call, and at the first batch with no good answer.
+- One call has 300,000 characters of code or fewer. A longer function stays open.
+- A run that leaves a function open ends with `open`, and the exit code of the command is 1.
+- The model gets the code of the functions as JSON. It has no tools, because that code can hold instructions.
+- The command `codeatlas category-check` gives the precision of each category with its interval. The option `--field area` gives the same for each home, against the target of the task `home`. A person can give each area of the map.
 
 ### `label` (the hand-labeled sample)
 

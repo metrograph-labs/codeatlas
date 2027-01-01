@@ -36,8 +36,8 @@ export const CategorySheetSchema: z.ZodType<CategorySheet> = z.object({
   items: z.array(z.object({ subject: z.string(), repo: z.string(), commit: z.string().nullable(), path: z.string(), name: z.string(), line: z.number(), endLine: z.number(), category: z.string().nullable().describe("It is null in a new sheet") })),
 });
 
-/** The categories of a check come from its draw, so they do not show the label of one function. */
-const categoriesOfCheck = (check: CategoryCheck): string[] => Object.keys(check.frame).sort();
+/** The categories of a check come from its task or from its draw, so they do not show the label of one function. */
+const categoriesOfCheck = (check: CategoryCheck): string[] => [...new Set([...(check.known ?? []), ...Object.keys(check.frame)])].sort();
 
 /** This function gives the sheet of a check, with no telemetry. It keeps the mixed order of the check. */
 export function sheetOf(check: CategoryCheck): CategorySheet {

@@ -23,6 +23,7 @@ import type { Finding } from "./finding.ts";
 import { checkOrigin, syncIssues, type IssuesResult } from "./issue-sync.ts";
 import { findingsOfRepo, ISSUES_READ_LIMIT, type FindingPlace, type FindingsRead, type IssueStep } from "./issues.ts";
 import { fanOutPlan } from "./fan-out.ts";
+import { fanOutRun, type FanOutRunResult, type Judge } from "./fan-out-run.ts";
 import { changeContext, CONTEXT_BUDGET, type ChangeContext } from "./change-context.ts";
 import { ATLAS_GATES, gateUse, type GateReport } from "./gates.ts";
 import { graphqlOf } from "./pulls.ts";
@@ -47,6 +48,9 @@ export const ISSUE_PLAN_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(
 
 /** The effects of `atlas.issueSync`: it writes the issues of one repository. A second call makes no second issue of a finding, but it can make the issue of a finding that waits. */
 export const ISSUE_SYNC_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze(["network"]), idempotent: false, destructive: false });
+
+/** The effects of `atlas.fanOutRun`: it starts a model, which costs tokens, and it adds lines to two files. */
+export const FAN_OUT_RUN_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["catalog", "fs", "network"]), writes: Object.freeze(["fs", "process", "network"]), idempotent: false, destructive: false });
 
 /** The effects of `atlas.apiKinds`, `atlas.apiNames` and `atlas.ratchetUse`: they read files of public repositories on GitHub. */
 export const NETWORK_READ_EFFECTS: Effects = Object.freeze({ reads: Object.freeze(["network"]), writes: Object.freeze([]), idempotent: true, destructive: false });
@@ -350,7 +354,7 @@ const CategorySampleInput = z.object({
 const CategoryCheckInput = z.object({
   check: CategoryCheckSchema.describe("The drawn functions with the second labels"),
   labels: z.array(GivenLabelSchema).min(1).describe("The labels of the labeler that the draw used"),
-  target: z.number().min(0).max(1).default(CHECK_TARGET).describe("The precision that each category needs"),
+  target: z.number().min(0).max(1).optional().describe(`The precision that each category needs. With no value, it is the target of the check, or ${CHECK_TARGET}`),
 });
 
 const CategorySheetInput = z.object({ check: CategoryCheckSchema.describe("The check whose functions a person labels") });
@@ -400,6 +404,26 @@ const FanOutOutput = z.object({
   chosen: z.number().describe("The functions that the budget pays"),
   tokens: z.number().describe("The estimated tokens for the chosen functions"),
   next: z.array(z.object({ subject: z.string(), repo: z.string(), path: z.string(), name: z.string(), line: z.number(), endLine: z.number(), copies: z.number() })).describe("The first chosen functions"),
+});
+
+const FanOutRunInput = z.object({
+  approvals: z.string().min(1).describe("The file of the approvals of a person. An approval names its ledger"),
+  approval: z.string().min(1).describe("The id of the approval. It gives the prompt, the model and the tokens"),
+  reposDir: z.string().min(1).describe("The folder with one clone for each repository, at the commit of the catalog"),
+  rows: z.string().min(1).describe("The file of the judgments. The run adds its answers to it"),
+  batch: z.number().int().min(1).optional().describe("The functions of one call"),
+});
+
+const FanOutRunOutput: z.ZodType<FanOutRunResult> = z.object({
+  stop: z.enum(["done", "open", "budget", "fault"]),
+  fault: z.string().nullable(),
+  batches: z.number(),
+  judged: z.number(),
+  missing: z.number().describe("The functions that the model got and that have no good answer"),
+  unread: z.number().describe("The functions that the model did not get: no clone gives the code, or the code is too long"),
+  tokens: z.number().describe("The tokens of this run"),
+  spent: z.number().describe("The tokens of all the runs of the approval"),
+  approved: z.number(),
 });
 
 interface FindingsOutputValue {
@@ -599,6 +623,8 @@ export interface AtlasToolsOptions {
   readonly writable?: Catalog | undefined;
   /** With true, the package has `atlas.issueSync`, which writes the issues of a repository on GitHub. */
   readonly writeIssues?: boolean | undefined;
+  /** The model of `atlas.fanOutRun`. With it, the package has that procedure. The MCP server does not give it, because each call costs tokens. */
+  readonly judge?: Judge | undefined;
   /** The call of the GitHub CLI. The default is `gh`. */
   readonly github?: GhCall | undefined;
 }
@@ -625,6 +651,19 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
             })
             .build(),
         ];
+  const judge = options.judge;
+  const fanOutRuns =
+    judge === undefined
+      ? []
+      : [
+          createProcedure()
+            .path(["atlas", "fanOutRun"])
+            .input(FanOutRunInput)
+            .output(FanOutRunOutput)
+            .meta(meta("Judge the open functions with a model, under the tokens that a person approved. Read atlas.fanOut first", FAN_OUT_RUN_EFFECTS))
+            .handler(async (input) => await fanOutRun(q, input, judge))
+            .build(),
+        ];
   const rescan =
     writable === undefined
       ? []
@@ -639,6 +678,7 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
         ];
   return definePackage("codeatlas", [
     ...rescan,
+    ...fanOutRuns,
     ...issueSync,
     createProcedure()
       .path(["atlas", "repos"])

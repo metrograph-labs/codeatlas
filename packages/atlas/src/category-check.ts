@@ -62,8 +62,15 @@ export interface CategoryCheck {
   readonly size: number;
   /** The number of the functions of each category of the labeler that the draw can take. */
   readonly frame: Readonly<Record<string, number>>;
+  /** The precision that each category needs. With no value, it is `CHECK_TARGET`. */
+  readonly target?: number | undefined;
+  /** The categories that a person can give. With no value, they are the categories of the frame. */
+  readonly known?: readonly string[] | undefined;
   readonly items: readonly CheckItem[];
 }
+
+/** The parts of a check that are different for a task with its own categories, for example the home. */
+export type CheckTask = Pick<CategoryCheck, "target" | "known">;
 
 /** The schema of a label of a labeler. A line of a labels file can have more fields, and the check does not read them. */
 export const GivenLabelSchema: z.ZodType<GivenLabel> = z.object({ subject: z.string().min(1).describe("The renamed hash of the function"), category: z.string().min(1) });
@@ -74,6 +81,8 @@ export const CategoryCheckSchema: z.ZodType<CategoryCheck> = z.object({
   seed: z.string(),
   size: z.number().int().min(1),
   frame: z.record(z.string(), z.number().int().min(1)),
+  target: z.number().min(0).max(1).optional().describe("The precision that each category needs"),
+  known: z.array(z.string().min(1)).optional().describe("The categories that a person can give, when the frame does not have all of them"),
   items: z.array(
     z.object({
       subject: z.string(),
@@ -127,7 +136,7 @@ export interface CategoryCheckResult {
 }
 
 /** This function draws at most `size` functions of each category, and mixes the order, so the order does not show the category. */
-export function drawCheck(population: readonly SampleItem[], given: readonly GivenLabel[], seed: string = CHECK_PLAN.seed, size: number = CHECK_PLAN.size): CategoryCheck {
+export function drawCheck(population: readonly SampleItem[], given: readonly GivenLabel[], seed: string = CHECK_PLAN.seed, size: number = CHECK_PLAN.size, task: CheckTask = {}): CategoryCheck {
   const categoryOf = new Map(given.map((label) => [label.subject, label.category]));
   const strata = Map.groupBy(population.filter((item) => categoryOf.has(item.subject)), (item) => categoryOf.get(item.subject) ?? "");
   const names = [...strata.keys()].sort();
@@ -142,6 +151,7 @@ export function drawCheck(population: readonly SampleItem[], given: readonly Giv
     seed,
     size,
     frame: Object.fromEntries(names.map((name) => [name, strata.get(name)?.length ?? 0])),
+    ...task,
     items: items.map(({ subject, repo, commit, path, name, line, endLine }) => ({ subject, repo, commit, path, name, line, endLine, category: null, by: null, person: null })),
   };
 }
@@ -204,7 +214,7 @@ const stateOf = (checked: number, precision: CheckShare, target: number): CheckS
   checked < CHECK_MIN_ITEMS ? "no-read" : precision.low >= target ? "pass" : precision.high < target ? "fail" : "open";
 
 /** This function gives the figures of a check, with no telemetry. An item with no label does not count, and a drawn item with no label of the labeler is an error. */
-export function categoryFigures(check: CategoryCheck, given: readonly GivenLabel[], target: number = CHECK_TARGET): CategoryCheckResult {
+export function categoryFigures(check: CategoryCheck, given: readonly GivenLabel[], target: number = check.target ?? CHECK_TARGET): CategoryCheckResult {
   const categoryOf = new Map(given.map((label) => [label.subject, label.category]));
   const byPerson = check.items.filter((item) => item.person !== null).length;
   const pairs = check.items.flatMap((item) => {
@@ -249,9 +259,9 @@ const rangeOf = (hits: number, n: number): { readonly low: number; readonly high
 };
 
 /** This function draws a check from the current snapshots of the catalog `q`, in one span. */
-export async function categorySample(q: CatalogQuery, given: readonly GivenLabel[], seed?: string, size?: number): Promise<CategoryCheck> {
+export async function categorySample(q: CatalogQuery, given: readonly GivenLabel[], seed?: string, size?: number, task?: CheckTask): Promise<CategoryCheck> {
   return await spanOf("codeatlas.category.sample", async (span) => {
-    const check = drawCheck(await populationOf(q), given, seed, size);
+    const check = drawCheck(await populationOf(q), given, seed, size, task);
     const held = Object.values(check.frame).reduce((sum, count) => sum + count, 0);
     span.setAttributes({ "codeatlas.category.items": check.items.length, "codeatlas.category.labels": given.length, "codeatlas.category.frame": held });
     if (held < given.length) diagnostic.warn(`The catalog does not hold ${given.length - held} of ${given.length} labeled functions, so the draw leaves them out.`, { "codeatlas.category.not_held": given.length - held });

@@ -6,6 +6,8 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | --- | --- |
 | `sample.json` | The draw: 130 functions of 7,473, with the seed, the rule, the size of each task and the audit size. |
 | `homes.json` | The map of homes of `@mark1russell7/conventions` 0.15.0 (`conventions map --json`). The task `home` labels an area of this map. |
+| `homes-2.json` | The id, the title and the scope of each of the 75 areas of `@mark1russell7/conventions` 0.74.20. The prompt `purpose-home/2` gives them to the model. |
+| `fan-out-approvals.json` | The approvals of the fan-out (CA15): the id, the prompt, the model, the tokens, the file of the ledger, the person and the day. Only a person adds a row. It has no row yet. |
 | `draft-a.jsonl`, `draft-b.jsonl` | The two blind drafts of the 130 items: the area, the category and the sentence of each. |
 | `rater-c.jsonl` | A third blind model rater of the 97 items of the audit: the home, the category and a verdict on the sentence. It is not a person. |
 | `owners-1.jsonl` | The verdicts of the owners of the copies on 50 moves of `moves-1.md`, each with its reason. |
@@ -19,6 +21,7 @@ This folder holds the hand-labeled sample of Layer 2. `docs/SCHEMA.md` gives the
 | `formula-leads-1.md` | The first 30 formula leads (CA15), grouped by their home, for the owners to read. |
 | `formula-leads-2.md` | The second round: 32 leads with a home and with no verdict (CA15). The command `codeatlas formulas --leads` wrote it from the local clones of 40 public repositories, on 2026-12-22. |
 | `formulas-1.jsonl` | The owner verdicts of the formula leads (CA15): the hash of the class, the verdict, the reason and the day. |
+| `formula-reads-2.jsonl` | The read of 30 leads of the second round by an agent (CA15). The field `person` is empty until a person checks the row. These rows are not owner verdicts. |
 | `debt-markers-1.jsonl` | The verdict on each of the 70 hits of the debt marker rule in 9 npm packages. The rows have no text of the comments. |
 | `pull-age-1.jsonl` | The check of 40 pull requests older than 7 days against the REST API of GitHub. |
 | `copied-1.jsonl` | The verdict of an agent on each of the 63 copied functions of 18 public repositories (CA22). The field `by` tells who gave the verdict. The field `person` is empty until a person checks the row. |
@@ -293,6 +296,17 @@ The command `codeatlas formulas` gives the classes of formula skeletons. The fir
 - The first round has 7 right, 17 partial and 6 wrong verdicts. The copy precision is 24 of 30: 0.800 [0.627, 0.905]. The home precision is 7 of 24: 0.292 [0.149, 0.492]. Thus the copies are real, and the choice of the home is the weak part.
 - Each run gives the recall of `finds-1.jsonl` at the floors 2 and 3. Thus a change of the scan shows as a gain or a loss.
 - The scan costs no model tokens. The report gives the tokens for each right move.
+
+### The agent read of the second round
+
+An agent read the code of 30 of the 32 leads on 2027-01-01, at the commits of 2026-12-22. `formula-reads-2.jsonl` has each label with its reason. It is not a person, so the figures are provisional and no gate reads them.
+
+- The copy precision is 28 of 30: 0.933 [0.787, 0.982].
+- The home precision is 19 of 26: 0.731 [0.539, 0.863]. In the first round it was 7 of 24.
+- The member precision is 26 of 28: 0.929 [0.774, 0.980].
+- Six of the 7 wrong homes are functions that round a number and give a number. The table sends them to `plain-text`, and no area of the map names such a function.
+- The list names 8 places of a class or fewer. Seven of the classes have 84 more places, and the agent did not read them. Thus the member precision is only for the places of the list.
+- The agent gave no label to the leads `6b75c40d85b9c880` and `33a3a12df4e72e31`, because it could read only one member of each.
 
 ## The precision of the copied functions (CA22)
 
