@@ -125,6 +125,7 @@ import { scanRepoInto } from "./rescan.ts";
 import { conventionsBreaks, conventionsMarkdown } from "./conventions.ts";
 import { codeIndex, dimensionCatalog, dimensionSummaries, dimensionsMarkdown } from "./dimensions.ts";
 import { formulaLeads, formulaLeadsMarkdown } from "./formula-leads.ts";
+import { jsonLines } from "./json-lines.ts";
 import { formulaReport, formulasMarkdown, type FormulaVerdict, type OwnerFind } from "./formulas.ts";
 import { plannedDuplication, plannedMarkdown } from "./planned.ts";
 import { pullsOfOwners } from "./pulls.ts";
@@ -592,14 +593,9 @@ function verdict(argv: readonly string[]): number {
     notes.line(USAGE);
     return 2;
   }
-  const lines = <T>(path: string): T[] =>
-    readFileSync(path, "utf8")
-      .split("\n")
-      .filter((line) => line.trim() !== "")
-      .map((line) => JSON.parse(line) as T);
   const sampleFile = JSON.parse(readFileSync(samplePath, "utf8")) as SampleFile;
   const agreementFile = JSON.parse(readFileSync(agreementPath, "utf8")) as AgreementFile;
-  const file = verdictOf(sampleFile, lines<DraftLabel>(a), agreementFile, lines<PersonAnswer>(answersPath));
+  const file = verdictOf(sampleFile, jsonLinesOf<DraftLabel>(a), agreementFile, jsonLinesOf<PersonAnswer>(answersPath));
   writeFileSync(out, `${JSON.stringify(file, null, 1)}\n`);
   for (const task of file.tasks) {
     const state = task.pass ? "pass" : "fail";
@@ -878,12 +874,8 @@ async function dimensions(argv: readonly string[]): Promise<number> {
 }
 
 /** This function gives the rows of a JSON Lines file, or no rows when the file does not exist. */
-function jsonLines<T>(path: string | undefined): T[] {
-  if (path === undefined || !existsSync(path)) return [];
-  return readFileSync(path, "utf8")
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line) as T);
+function jsonLinesOf<T>(path: string | undefined): T[] {
+  return path === undefined || !existsSync(path) ? [] : (jsonLines(path) as T[]);
 }
 
 /**
@@ -902,8 +894,8 @@ async function formulas(argv: readonly string[]): Promise<number> {
   }
   const catalog = readOnlyCatalog(db);
   try {
-    const verdicts = jsonLines<FormulaVerdict>(option("--verdicts"));
-    const report = await formulaReport(queryOf(catalog), jsonLines<OwnerFind>(finds), verdicts);
+    const verdicts = jsonLinesOf<FormulaVerdict>(option("--verdicts"));
+    const report = await formulaReport(queryOf(catalog), jsonLinesOf<OwnerFind>(finds), verdicts);
     const out = option("--out");
     const markdown = option("--markdown");
     if (out !== undefined) writeFileSync(out, `${JSON.stringify(report)}\n`);
@@ -930,7 +922,7 @@ async function fanOut(argv: readonly string[]): Promise<number> {
   const catalog = readOnlyCatalog(db);
   try {
     const judged = (option("--judged") ?? "").split(",").filter((file) => file !== "");
-    const plan = await fanOutPlan(queryOf(catalog), judged.flatMap((file) => jsonLines<PaidJudgment>(file)), { prompt, model, budget });
+    const plan = await fanOutPlan(queryOf(catalog), judged.flatMap((file) => jsonLinesOf<PaidJudgment>(file)), { prompt, model, budget });
     const [out, markdown] = [option("--out"), option("--markdown")];
     if (out !== undefined) writeFileSync(out, `${JSON.stringify(plan)}\n`);
     if (markdown !== undefined) writeFileSync(markdown, fanOutMarkdown(plan));

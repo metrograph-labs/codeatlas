@@ -372,14 +372,17 @@ The command `codeatlas fan-out` plans the next judgments (`fan-out.ts`). It star
 
 The run obeys these rules:
 
-- It starts only with an approval of `labels/fan-out-approvals.json`. An approval has an id, the prompt version, the model, the tokens, the person and the day.
+- It starts only with an approval of `labels/fan-out-approvals.json`. An approval has an id, the prompt version, the model, the tokens, the file of its ledger, the person and the day.
 - The text of the prompt is in `fan-out-prompt.ts`. Its version is `purpose-home/2`, and a test pins the hash of the text. A new text gets a new version, so the run pays again.
 - The ledger has a line before each call, with the estimate, and a line after it, with the used tokens. A call that stopped with no count keeps its estimate.
-- The run stops before a batch that does not fit in the approval. The estimate is the cost of the first run, or the measured cost of this approval when that is higher.
+- The run refuses a file of judgments with more rows of the approval than its ledger counts. Thus a lost ledger does not give the tokens a second time.
+- The run stops before a batch that does not fit in the approval. The estimate has the text of the prompt and the cost of the lines. That cost is from the first run, or from this approval when it is higher. Only the last call can use more than its estimate.
 - The next run continues from the judgments and the ledger. It sends only the functions with no judgment of this prompt and model. A second run on the same ledger stops, because the first one holds the file `<ledger>.lock`.
 - The run stops at the first failed call, and at the first batch with no good answer.
+- One call has 300,000 characters of code or fewer. A longer function stays open.
+- A run that leaves a function open ends with `open`, and the exit code of the command is 1.
 - The model gets the code of the functions as JSON. It has no tools, because that code can hold instructions.
-- The command `codeatlas category-check` gives the precision of each category with its interval. The option `--field area` gives the same for each home.
+- The command `codeatlas category-check` gives the precision of each category with its interval. The option `--field area` gives the same for each home, against the target of the task `home`. A person can give each area of the map.
 
 ### `label` (the hand-labeled sample)
 

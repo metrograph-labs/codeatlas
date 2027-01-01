@@ -5,6 +5,7 @@
  * A change of the text or of the map of homes changes the answers. Thus it needs a new version, and a test holds the
  * hash of the full text. The code of a function is data in the prompt, and the answers can name only the functions of the batch.
  */
+import { readFileSync } from "node:fs";
 import * as z from "zod";
 
 /** The version of the text of `promptText` with the map `labels/homes-2.json`. */
@@ -49,6 +50,11 @@ export interface PromptFunction {
   readonly code: string;
 }
 
+/** This function gives the map of homes of this prompt version: the file `labels/homes-2.json`. */
+export function promptHomes(): HomeArea[] {
+  return HomeAreasSchema.parse(JSON.parse(readFileSync(new URL("../../../labels/homes-2.json", import.meta.url), "utf8")));
+}
+
 /** The answer of the model for one function. */
 export interface JudgedLabel {
   readonly subject: string;
@@ -89,14 +95,16 @@ const AnswerSchema = z.object({ subject: z.string(), area: z.string(), category:
 
 /** This function gives the JSON list of a text, or an empty list. A model can put words or a code fence around the list. */
 function listOf(text: string): readonly unknown[] {
-  const [start, end] = [text.indexOf("["), text.lastIndexOf("]")];
-  if (start < 0 || end < start) return [];
-  try {
-    const value: unknown = JSON.parse(text.slice(start, end + 1));
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
+  const end = text.lastIndexOf("]");
+  for (let start = text.indexOf("["); start >= 0 && start < end; start = text.indexOf("[", start + 1)) {
+    try {
+      const value: unknown = JSON.parse(text.slice(start, end + 1));
+      if (Array.isArray(value)) return value;
+    } catch {
+      // This bracket is not the start of the list, for example in "[2 entries]:"
+    }
   }
+  return [];
 }
 
 /** This function checks the answer of the model. It takes the first answer of each function of the batch, with an area and a category of the prompt. */

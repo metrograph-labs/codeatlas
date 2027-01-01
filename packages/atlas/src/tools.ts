@@ -354,7 +354,7 @@ const CategorySampleInput = z.object({
 const CategoryCheckInput = z.object({
   check: CategoryCheckSchema.describe("The drawn functions with the second labels"),
   labels: z.array(GivenLabelSchema).min(1).describe("The labels of the labeler that the draw used"),
-  target: z.number().min(0).max(1).default(CHECK_TARGET).describe("The precision that each category needs"),
+  target: z.number().min(0).max(1).optional().describe(`The precision that each category needs. With no value, it is the target of the check, or ${CHECK_TARGET}`),
 });
 
 const CategorySheetInput = z.object({ check: CategoryCheckSchema.describe("The check whose functions a person labels") });
@@ -407,22 +407,20 @@ const FanOutOutput = z.object({
 });
 
 const FanOutRunInput = z.object({
-  approvals: z.string().min(1).describe("The file of the approvals of a person"),
+  approvals: z.string().min(1).describe("The file of the approvals of a person. An approval names its ledger"),
   approval: z.string().min(1).describe("The id of the approval. It gives the prompt, the model and the tokens"),
-  homes: z.string().min(1).describe("The file of the map of homes of the prompt"),
   reposDir: z.string().min(1).describe("The folder with one clone for each repository, at the commit of the catalog"),
   rows: z.string().min(1).describe("The file of the judgments. The run adds its answers to it"),
-  ledger: z.string().min(1).describe("The file of the ledger. The run adds the tokens of each call to it"),
   batch: z.number().int().min(1).optional().describe("The functions of one call"),
 });
 
 const FanOutRunOutput: z.ZodType<FanOutRunResult> = z.object({
-  stop: z.enum(["done", "budget", "fault"]),
+  stop: z.enum(["done", "open", "budget", "fault"]),
   fault: z.string().nullable(),
   batches: z.number(),
   judged: z.number(),
   missing: z.number().describe("The functions that the model got and that have no good answer"),
-  unread: z.number().describe("The functions whose code no clone gives"),
+  unread: z.number().describe("The functions that the model did not get: no clone gives the code, or the code is too long"),
   tokens: z.number().describe("The tokens of this run"),
   spent: z.number().describe("The tokens of all the runs of the approval"),
   approved: z.number(),

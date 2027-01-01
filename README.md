@@ -37,7 +37,7 @@ node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder> 
 node packages/precision/src/cli.ts --index dimensions.json --repos-dir <folder with the installed and built clones> --coverage [--packages 12] --markdown coverage-precision.md
 node packages/atlas/src/cli.ts formulas --db catalog.sqlite --finds labels/finds-1.jsonl --verdicts labels/formulas-1.jsonl --markdown formulas.md
 node packages/atlas/src/cli.ts fan-out --db catalog.sqlite --prompt purpose-home/1 --model <id> --budget <tokens> --judged labels/pilot-1.jsonl,labels/subset-1.jsonl --markdown plan.md
-node packages/atlas/src/cli.ts fan-out --run --db catalog.sqlite --repos-dir <folder> --approval <id> --rows judged.jsonl --ledger ledger.jsonl
+node packages/atlas/src/cli.ts fan-out --run --db catalog.sqlite --repos-dir <folder> --approval <id> --rows judged.jsonl
 node packages/atlas/src/cli.ts facts --repos-dir <folder> --out facts.jsonl --markdown facts.md [--cache <facts.jsonl>] [--files sources|published]
 node packages/atlas/src/cli.ts clone --owners --into <folder> [--only <names.txt>]
 node packages/atlas/src/cli.ts size --owners --out size.json --markdown size.md
