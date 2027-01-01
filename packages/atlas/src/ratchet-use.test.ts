@@ -73,6 +73,7 @@ describe("ratchetUserOf", () => {
     ["the check is not required", ci(), { required: ["Security OK"] }],
     ["the summary does not need the job", ci({ needs: "[ci]" }), {}],
     ["GitHub skips the summary after a fail, and a skipped check passes", ci({ summary: "" }), {}],
+    ["a condition can skip the summary", ci({ summary: "    if: ${{ !cancelled() && needs.ci.outputs.code == 'true' }}\n" }), {}],
     ["the summary does not read the results", ci({ read: "none" }).replace("needs: none", "text: none"), {}],
   ])("gives enforced when %s", (_name, text, more) => {
     expect(stateOf(text, more)).toBe("enforced");
@@ -235,6 +236,21 @@ describe("a shared workflow", () => {
     ["the job continues after a fail", NONE, SHARED_RATCHET.replace("    if: github", "    continue-on-error: true\n    if: github")],
   ])("gives shown when %s", async (_name, text, shared) => {
     expect((await use(text, shared)).users[0]?.state).toBe("shown");
+  });
+
+  /** A shared CI whose job ratchet needs a job that starts only on a dispatched run. GitHub skips that job on a pull request. */
+  const withPull = (condition: string): string =>
+    SHARED_RATCHET.replace("jobs:\n", "jobs:\n  pull:\n    if: github.event_name == 'workflow_dispatch'\n    steps:\n      - run: gh pr view\n").replace("    if: github.event_name == 'pull_request'\n", `    needs: pull\n    if: ${condition}\n`);
+
+  it("counts a job with a condition that is true for each pull request and for some other runs", async () => {
+    const condition = "${{ !cancelled() && (github.event_name == 'pull_request' || needs.pull.outputs.found == 'true') }}";
+    expect((await use(NONE, withPull(condition))).users[0]?.state).toBe("required");
+  });
+
+  it("does not count a job that GitHub skips together with the job that it needs", async () => {
+    expect((await use(NONE, withPull("github.event_name == 'pull_request'"))).users[0]?.state).toBe("shown");
+    const own = NONE.replace("  ci:\n", "  plan:\n    if: vars.PLAN == 'on'\n    steps:\n      - run: pnpm plan\n  ci:\n    needs: plan\n");
+    expect((await use(own, SHARED_RATCHET)).users[0]?.state).toBe("shown");
   });
 
   it("shows the result of a patch of the shared workflow with a file in its place, at each pin", async () => {

@@ -22,6 +22,7 @@ import { cell } from "./planned.ts";
 import { ghGraphql, type GraphqlCall } from "./pulls.ts";
 import { filled, inputsOf, isSharedCall, sharedTexts } from "./shared-workflow.ts";
 import { spanOf } from "./span.ts";
+import { holdsOnPull, needsOf, startsOnPull } from "./workflow-condition.ts";
 
 const diagnostic = diagnostics(ATLAS_SCOPE);
 
@@ -117,11 +118,6 @@ const SHARED_CI = /\/\.github\/workflows\/reusable-ci\.yml@/;
 const LINT_RATCHET = /\bcli\.ts ratchet(?=\s|$)(?!.*--warn)/;
 /** The conditions that let a job run after a failed job. */
 const AFTER_FAIL = /\balways\(\)|!\s*cancelled\(\)/;
-/** The condition that is true for each pull request. */
-const PULL_ONLY = /^(?:\$\{\{\s*)?github\.event_name\s*==\s*'pull_request'(?:\s*\}\})?$/;
-
-// A job or a step that its condition skips passes a check of the ruleset, so only a condition that is true for each pull request counts
-const conditional = (value: unknown): boolean => value !== undefined && value !== null && value !== true && !PULL_ONLY.test(String(value)) && !/^(?:\$\{\{\s*)?(?:always\(\)|!\s*cancelled\(\))(?:\s*\}\})?$/.test(String(value));
 
 /** This function tells if the job runs the script `lint` through the shared CI. */
 function runsLint(job: Job): boolean {
@@ -131,7 +127,7 @@ function runsLint(job: Job): boolean {
 
 /** This function tells if a step that runs the ratchet fails its job for a broken rule. */
 function stepFails(step: Step): boolean {
-  return !passesOnFail(step["continue-on-error"]) && !conditional(step.if) && [undefined, null, "fail"].includes(step.with?.["mode"] as string | undefined);
+  return !passesOnFail(step["continue-on-error"]) && holdsOnPull(step.if) && [undefined, null, "fail"].includes(step.with?.["mode"] as string | undefined);
 }
 
 type Run = "fails" | "shows" | undefined;
@@ -163,12 +159,15 @@ function calledRun(job: Job, facts: RepoGates): Run {
   const { on, jobs } = Workflow.parse(parseYaml(called.text));
   const inputs = inputsOf(on, job.with ?? {});
   const withMode = (step: Step): Step => ({ ...step, with: { ...step.with, mode: filled(step.with?.["mode"], inputs) } });
-  const runs = Object.values(jobs ?? {}).map((one) => runOf({ ...one, steps: (one.steps ?? []).map(withMode) }, called.facts));
+  const all = jobs ?? {};
+  const runs = Object.entries(all).map(([id, one]) => runOf(id, { ...all, [id]: { ...one, steps: (one.steps ?? []).map(withMode) } }, called.facts));
   return runs.find((run) => run === "fails") ?? runs.find((run) => run === "shows");
 }
 
-/** This function tells how a job runs the ratchet, or gives undefined when it does not run it. */
-function runOf(job: Job, facts: RepoGates): Run {
+/** This function tells how the job `id` runs the ratchet, or gives undefined when it does not run it. A job that GitHub can skip only shows it. */
+function runOf(id: string, jobs: Readonly<Record<string, Job>>, facts: RepoGates): Run {
+  const job = jobs[id];
+  if (job === undefined) return undefined;
   const local = facts.repo === ATLAS_REPO;
   const steps = (job.steps ?? []).filter((step) => RATCHET.test(step.uses ?? "") && (local || !step.uses?.startsWith("./")));
   // The shared CI runs the script lint of the repository, and only the atlas has the ratchet in it
@@ -176,14 +175,12 @@ function runOf(job: Job, facts: RepoGates): Run {
   const called = calledRun(job, facts);
   if (steps.length === 0 && !shared && called === undefined) return undefined;
   const fails = shared || called === "fails" || steps.some(stepFails);
-  return fails && !passesOnFail(job["continue-on-error"]) && !conditional(job.if) ? "fails" : "shows";
+  return fails && !passesOnFail(job["continue-on-error"]) && startsOnPull(id, jobs) ? "fails" : "shows";
 }
 
-const needsOf = (job: Job): readonly string[] => (typeof job.needs === "string" ? [job.needs] : (job.needs ?? []));
-
-/** This function tells if a summary job fails with a job that it needs. It runs after a fail, and a step of it reads the results. */
+/** This function tells if a summary job fails with a job that it needs. It runs on each pull request, also after a fail, and a step of it reads the results. */
 function summarizes(job: Job): boolean {
-  return AFTER_FAIL.test(String(job.if ?? "")) && (job.steps ?? []).some((step) => /\bneeds\b/.test(JSON.stringify([step.run, step.with, step.env])) && !passesOnFail(step["continue-on-error"]));
+  return AFTER_FAIL.test(String(job.if ?? "")) && holdsOnPull(job.if) && (job.steps ?? []).some((step) => /\bneeds\b/.test(JSON.stringify([step.run, step.with, step.env])) && !passesOnFail(step["continue-on-error"]));
 }
 
 /** This function tells if a job has the check name `check`. The name can be an expression that gives the check for a ready pull request. */
@@ -205,8 +202,8 @@ function requiredCheck(id: string, jobs: Readonly<Record<string, Job>>, required
 export function ratchetJobsOf(file: WorkflowText, facts: RepoGates): RatchetJob[] {
   const { on, jobs } = Workflow.parse(parseYaml(file.text));
   const pulls = onPullRequest(on);
-  return Object.entries(jobs ?? {}).flatMap(([id, job]): RatchetJob[] => {
-    const run = runOf(job, facts);
+  return Object.keys(jobs ?? {}).flatMap((id): RatchetJob[] => {
+    const run = runOf(id, jobs ?? {}, facts);
     if (run === undefined) return [];
     if (run === "shows" || !pulls) return [{ path: file.path, job: id, state: "shown", check: null }];
     const check = requiredCheck(id, jobs ?? {}, facts.required);

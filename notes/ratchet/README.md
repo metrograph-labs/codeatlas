@@ -2,14 +2,14 @@
 
 ## The short way: one patch for the shared CI
 
-The patch `shared-ci.patch` adds one job to `reusable-ci.yml` of `mark1russell7/template`. Each repository that calls the shared CI then runs the ratchet in its check `CI OK`. Use it in place of the patches of these repositories.
+The file [`notes/ratchet/workflow.patch`](https://github.com/mark1russell7/template/blob/c39190558568e998a39f3c38c80bad4f1e1cf086/notes/ratchet/workflow.patch) of `mark1russell7/template` adds one job to `reusable-ci.yml` of that repository. It replaces the earlier patch `shared-ci.patch` of this folder. Each repository that calls the shared CI then runs the ratchet in its check `CI OK`. Use it in place of the patches of these repositories.
 
 On 2027-01-01, the command `ratchet-use` read all public repositories. It then did the same read with the patched file in place of each pin of the shared CI:
 
 | Read | Repositories with the ratchet in a required check |
 | --- | ---: |
 | `main` on that day | 1 of 66 |
-| With `shared-ci.patch` at each pin | 62 of 66 |
+| With `workflow.patch` at each pin | 62 of 66 |
 
 To do the second read again, apply the patch in a clone of the template, then start this command. It writes nothing on GitHub:
 
@@ -17,7 +17,7 @@ To do the second read again, apply the patch in a clone of the template, then st
 node packages/atlas/src/cli.ts ratchet-use --markdown use.md --replace mark1russell7/template/.github/workflows/reusable-ci.yml=<clone>/.github/workflows/reusable-ci.yml
 ```
 
-The other 4 repositories need their own patch. These 4 patches have the same pin of the action as `shared-ci.patch`, and each one applied to `main` on that day:
+The other 4 repositories need their own patch. These 4 patches have the same pin of the action as `workflow.patch`, and each one applied to `main` on that day:
 
 | Repository | Why the shared CI does not do it |
 | --- | --- |
@@ -55,4 +55,4 @@ Read these points first:
 - `runner-gate-test` has one job only, so a person made its patch. The ratchet is a step of that job.
 - `capacity` has a limit for its jobs at one time. Its patch adds one job, so check that limit first.
 - After the last patch, a scheduled job can start `ratchet-use --require`. It fails when a repository no longer runs the ratchet in a check of its ruleset. No workflow starts it now.
-- The owner of the shared CI decides if `shared-ci.patch` goes in.
+- The owner of the shared CI decides if `workflow.patch` goes in.
