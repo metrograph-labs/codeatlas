@@ -1,0 +1,46 @@
+diff --git a/.github/workflows/reusable-ci.yml b/.github/workflows/reusable-ci.yml
+index 930b2e9..7dc2eff 100644
+--- a/.github/workflows/reusable-ci.yml
++++ b/.github/workflows/reusable-ci.yml
+@@ -219,6 +219,12 @@ on:
+           variable CI_SELECTION with the value shadow or off turns the skip off. Each other event starts each job.
+         type: boolean
+         default: false
++      ratchet:
++        description: >-
++          The mode of the job ratchet on a pull request: fail or warn. With fail, a new function over a limit fails the
++          CI, and so does a rise of the total excess of the repository. With warn, the job shows the same findings and passes.
++        type: string
++        default: fail
+     secrets:
+       CONVENTIONS_PRIVATE_PATTERNS:
+         description: >-
+@@ -1003,6 +1009,28 @@ jobs:
+           path: ~/.cache/test-inputs
+           key: test-inputs-${{ inputs.working-directory }}-${{ github.sha }}
+ 
++  # The ratchet of the functions, on each pull request. The atlas reads only the changed files, so the job needs no install
++  # of the repository. It is a job of its own, so a slow check does not delay its answer.
++  ratchet:
++    if: github.event_name == 'pull_request'
++    runs-on: ${{ (github.event.pull_request.head.repo.full_name || github.repository) == github.repository && (fromJSON(inputs.runners || '{}')['ubuntu-latest'] == 'run' && format('run-{0}-{1}', github.run_id, github.run_attempt) || fromJSON(inputs.runners || '{}')['ubuntu-latest'].run && fromJSON(format('["run-{0}-{1}","{2}"]', github.run_id, github.run_attempt, fromJSON(inputs.runners || '{}')['ubuntu-latest'].run)) || fromJSON(inputs.runners || '{}')['ubuntu-latest']) || 'ubuntu-latest' }}
++    timeout-minutes: 10
++    permissions:
++      contents: read
++    steps:
++      # The merge base needs the history
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++          fetch-depth: 0
++      - uses: mark1russell7/template/.github/actions/setup-pnpm@316eedce2b0508a701eef50a9081ae31992afe9a # main
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version: "26"
++      - uses: metrograph-labs/codeatlas/.github/actions/ratchet@a75ef4792eaf5a72c77850ce64a2bcb621b323d8 # main
++        with:
++          mode: ${{ inputs.ratchet }}
++
+   # The tests with coverage, in parallel with the job checks and with a time limit of their own. Thus the coverage does
+   # not make the job checks slower, and a slow coverage does not stop it. Not strict (coverage on main), the job does not
+   # fail the CI. The gate of release.yml does not start it, so a release does not wait for it.

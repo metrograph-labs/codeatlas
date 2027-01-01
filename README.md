@@ -45,7 +45,7 @@ node packages/atlas/src/cli.ts outside-use --repos-dir <folder> --out outside-us
 node packages/atlas/src/cli.ts issues (--db catalog.sqlite | --root <folder>) --repo <owner>/<name> [--limit 1] [--markdown issues.md] [--apply]
 node packages/atlas/src/cli.ts ratchet [--base origin/main] [--root <folder>] [--coverage <folder>] [--markdown ratchet.md] [--warn]
 node packages/atlas/src/cli.ts ratchet-history --root <folder>[,<folder> ...] [--changes 40] [--out history.json] [--markdown history.md]
-node packages/atlas/src/cli.ts ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>]
+node packages/atlas/src/cli.ts ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>] [--replace <owner>/<repository>/<path>=<file>]
 node packages/atlas/src/cli.ts prune --db catalog.sqlite --owners
 node packages/atlas/src/cli.ts fresh --owners --db catalog.sqlite [--changed <names.txt>] [--markdown fresh.md] [--gate]
 node packages/site/src/build.ts --atlas atlas.json --out site
@@ -197,7 +197,7 @@ A ratchet that no check of the ruleset needs stops no change. The command `ratch
 | `shown` | The ratchet runs, but it cannot fail its job |
 | `none` | No job runs the ratchet |
 
-On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`. With `--require`, the exit code is 1 when a repository with a package does not run the ratchet in such a check. The field `ungated` names each repository with a package and no check of a ruleset, so a lost ruleset also gives 1.
+On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`. A ratchet in a shared workflow counts for each repository that calls it: the command reads that workflow at the commit of the call. Thus one change of the shared CI can do the work of most patches (`notes/ratchet/shared-ci.patch`). With `--require`, the exit code is 1 when a repository with a package does not run the ratchet in such a check. The field `ungated` names each repository with a package and no check of a ruleset, so a lost ruleset also gives 1.
 
 ## Tools for agents
 
@@ -215,6 +215,8 @@ An agent can ask the catalog in place of reading the code again. The tools chang
 | `atlas.importers` | Each import of a specifier. |
 | `atlas.findings` | The findings of one repository: the functions over the limit, and the functions that are there more than one time. |
 | `atlas.categorySample` | A check of the categories of a labeler: the same number of functions of each category, in a mixed order, with no label shown. |
+| `atlas.categorySheet` | The blind sheet of a check for a person: the functions that no person settled, with no label of an agent. |
+| `atlas.categoryAnswers` | The check with the answers of a person. It refuses an unknown function, an unknown category and a second answer that differs. |
 | `atlas.categoryCheck` | The precision and the recall of each category from the second labels, each with its interval and its state against the target. |
 | `atlas.apiKinds` | The public API of each home package by kind, with the share that a procedure reaches. It reads GitHub, not the catalog. |
 | `atlas.apiNames` | Each declaration of the public API of one home package, with its procedure or the reason to leave it out. |
@@ -225,6 +227,7 @@ An agent can ask the catalog in place of reading the code again. The tools chang
 | `atlas.ratchetHistory` | The replay of the ratchet on the last changes of local checkouts, with the share of each rule and each limit. |
 | `atlas.ratchetUse` | The repositories that cannot merge past the ratchet, from their rulesets and workflows. It reads GitHub, not the catalog. |
 | `atlas.gates` | The repositories that run the ratchet or the findings in their CI, and the repositories with a package and no gate. |
+| `atlas.coverageGate` | The repositories with tests and no function report of their coverage. |
 | `atlas.tenets` | The tenet checks: the units that pass and the units that apply, of each repository. |
 | `atlas.rescan` | A new scan of one repository of the catalog from a local clone. Only new blobs are parsed. |
 

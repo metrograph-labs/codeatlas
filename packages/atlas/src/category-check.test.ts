@@ -7,7 +7,7 @@ import { callerOf } from "@procedures/client";
 import { afterAll, describe, expect, it } from "vitest";
 import { factsOfRepo } from "./blobs.ts";
 import { categoryCheckCommand } from "./category-check-cli.ts";
-import { CategoryCheckSchema, categoryFigures, CHECK_DURATION_METRIC, CHECK_ITEMS_METRIC, drawCheck, recallOf, type CategoryCheck, type GivenLabel } from "./category-check.ts";
+import { CategoryCheckSchema, categoryCheckMarkdown, categoryFigures, CHECK_DURATION_METRIC, CHECK_ITEMS_METRIC, drawCheck, recallOf, type CategoryCheck, type GivenLabel } from "./category-check.ts";
 import { queryOf } from "./query.ts";
 import { categoriesOf } from "./reference.ts";
 import { populationOf, type SampleItem } from "./sample.ts";
@@ -118,14 +118,36 @@ describe("categoryFigures", () => {
     expect([other?.precision.value, other?.recall.value]).toEqual([null, null]);
   });
 
-  it("uses the label of a person first, and counts the items with no label", () => {
+  it("counts the items with no label", () => {
     const drawn = labeled(drawCheck(population, given, "s", 12), ownCategory);
-    const [first, second, ...rest] = drawn.items;
-    if (first === undefined || second === undefined) throw new Error("The draw is empty.");
-    const check = { ...drawn, items: [{ ...first, person: "validate" }, { ...second, category: null, by: null }, ...rest] };
-    const result = categoryFigures(check, given);
-    expect(result).toMatchObject({ byPerson: 1, open: 1, checked: 27 });
-    expect(result.categories.reduce((sum, figure) => sum + figure.right, 0)).toBe(26);
+    const check = { ...drawn, items: drawn.items.map((item, i) => (i === 0 ? { ...item, category: null, by: null } : item)) };
+    expect(categoryFigures(check, given)).toMatchObject({ byPerson: 0, open: 1, checked: 27 });
+  });
+
+  it("counts only the labels of a person from the first one, and gives no read for a category with few of them", () => {
+    const drawn = labeled(drawCheck(population, given, "s", 12), ownCategory);
+    const withPerson = (settles: (category: string, before: number) => boolean): CategoryCheck => {
+      const counts = new Map<string, number>();
+      return {
+        ...drawn,
+        items: drawn.items.map((item) => {
+          const category = ownCategory(item.subject);
+          const before = counts.get(category) ?? 0;
+          counts.set(category, before + 1);
+          return settles(category, before) ? { ...item, person: category } : item;
+        }),
+      };
+    };
+    const few = categoryFigures(withPerson((category, before) => category === "compute" && before < 2), given);
+    expect(few).toMatchObject({ byPerson: 2, checked: 2, open: 26, right: { value: null } });
+    expect(few.categories.find((figure) => figure.category === "compute")).toMatchObject({ checked: 2, state: "no-read", precision: { value: null }, recall: { value: null } });
+    // 12 labels of compute give its precision. The other categories have none, and they can hide misses of its recall
+    const one = categoryFigures(withPerson((category) => category === "compute"), given);
+    expect(one.categories.find((figure) => figure.category === "compute")).toMatchObject({ checked: 12, precision: { value: 1 }, recall: { value: null, low: 0, high: 1 } });
+    expect(one.right.value).toBeNull();
+    const all = categoryFigures(withPerson(() => true), given);
+    expect(all).toMatchObject({ byPerson: 28, checked: 28, open: 0, right: { value: 1 } });
+    expect(categoryCheckMarkdown(all)).toContain("A person gave each label that counts.");
   });
 
   it("refuses the labels of a different draw", () => {

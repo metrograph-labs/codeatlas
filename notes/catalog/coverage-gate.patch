@@ -1,0 +1,16 @@
+diff --git a/.github/workflows/catalog.yml b/.github/workflows/catalog.yml
+index 31713b4..3c763b5 100644
+--- a/.github/workflows/catalog.yml
++++ b/.github/workflows/catalog.yml
+@@ -214,6 +214,11 @@ jobs:
+       - name: Pin age gate
+         if: github.event_name != 'pull_request'
+         run: node packages/atlas/src/cli.ts drift --db "$RUNNER_TEMP/catalog.sqlite" --gate
++      # The gate of the coverage reports: each repository with tests has a function report of main. It also starts when the
++      # pin age is over its limit, so one fail does not hide the other.
++      - name: Coverage report gate
++        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
++        run: node packages/atlas/src/cli.ts coverage --db "$RUNNER_TEMP/catalog.sqlite" --gate
+ 
+   catalog-ok:
+     name: Catalog OK

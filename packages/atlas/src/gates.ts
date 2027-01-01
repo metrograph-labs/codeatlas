@@ -156,7 +156,7 @@ export async function gateUse(q: CatalogQuery): Promise<GateReport> {
 
 /** This function writes the use of the gates as Markdown. */
 export function gatesMarkdown(report: GateReport): string {
-  const lines = ["## Use of the gates of the atlas", "", "A repository enforces the ratchet when a workflow of pull requests runs it with the mode fail. It enforces the findings when a step writes the issues.", "", "| Gate | Enforced by | Only shown by | Repositories with a package and no gate |", "| --- | --- | --- | ---: |"];
+  const lines = ["## Use of the gates of the atlas", "", "A repository enforces the ratchet when a workflow of pull requests runs it with the mode fail. It enforces the findings when a step writes the issues. A gate in a shared workflow does not count here. The command `ratchet-use` counts it.", "", "| Gate | Enforced by | Only shown by | Repositories with a package and no gate |", "| --- | --- | --- | ---: |"];
   const names = (users: readonly GateUser[]): string => (users.length === 0 ? "none" : users.map((user) => `\`${user.repo}\``).join(", "));
   for (const { gate, users, without } of report.gates) lines.push(`| \`${gate}\` | ${names(users.filter((user) => user.enforced))} | ${names(users.filter((user) => !user.enforced))} | ${without.length} |`);
   if (report.unread.length > 0) lines.push("", ...report.unread.map((row) => `- Not read: \`${row.repo}\`. ${cell(row.cause)}`));

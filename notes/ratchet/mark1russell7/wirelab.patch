@@ -1,7 +1,7 @@
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -152,13 +152,31 @@
+@@ -155,13 +155,31 @@
      permissions:
        contents: read
  
@@ -17,11 +17,11 @@ diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
 +        with:
 +          persist-credentials: false
 +          fetch-depth: 0
-+      - uses: mark1russell7/template/.github/actions/setup-pnpm@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
++      - uses: mark1russell7/template/.github/actions/setup-pnpm@ca945514a1cbabebc74d5382ae0dcc376ce54aee # main
 +      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
 +        with:
 +          node-version: "26"
-+      - uses: metrograph-labs/codeatlas/.github/actions/ratchet@f278d1eb2a39ed3fed2afcbe145dad84d7d0eb9e # main
++      - uses: metrograph-labs/codeatlas/.github/actions/ratchet@a75ef4792eaf5a72c77850ce64a2bcb621b323d8 # main
 +
    # The one check of the ruleset of main (CI.md, "The check of the ruleset"). It passes only when
    # each job of needs passed, or was skipped by its own if and ALLOW_SKIP names it. A new job of this

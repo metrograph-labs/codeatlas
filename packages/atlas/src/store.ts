@@ -22,6 +22,9 @@ import type { OpenPull } from "./pulls.ts";
 /** The table that a read of a snapshot fills, for a read that failed. */
 export type ReadSubject = "coverage_run" | "open_pull";
 
+/** The cause of a snapshot whose coverage nobody read after its scan. */
+export const COVERAGE_NOT_READ: string = "The coverage of this scan is not read yet.";
+
 /**
  * The version of the tables. A scan with the option `rebuild` drops a database of another version and makes new
  * tables. Each other open of such a database throws.
@@ -349,6 +352,8 @@ export class Catalog {
         .run(id, repo, commit, scannedAt, scanner, counts.files, counts.parsed, counts.reused, counts.errors, committedAt, indexedAt);
       const insert = this.db.prepare("INSERT INTO file (snapshot, path, blob, oid, bytes, test) VALUES (?, ?, ?, ?, ?, ?)");
       for (const file of files) insert.run(id, file.path, factsKey(file.blob, file.path), file.blob, file.bytes, file.test ? 1 : 0);
+      // The coverage rows of the snapshot are gone, so its coverage is unread until the command coverage reads it
+      this.#putMiss(id, "coverage_run", COVERAGE_NOT_READ);
     });
     return id;
   }

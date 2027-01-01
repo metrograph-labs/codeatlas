@@ -1,7 +1,7 @@
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -47,12 +47,30 @@
+@@ -52,12 +52,30 @@
      permissions:
        contents: read
  
@@ -17,11 +17,11 @@ diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
 +        with:
 +          persist-credentials: false
 +          fetch-depth: 0
-+      - uses: mark1russell7/template/.github/actions/setup-pnpm@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
++      - uses: mark1russell7/template/.github/actions/setup-pnpm@ca945514a1cbabebc74d5382ae0dcc376ce54aee # main
 +      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
 +        with:
 +          node-version: "26"
-+      - uses: metrograph-labs/codeatlas/.github/actions/ratchet@f278d1eb2a39ed3fed2afcbe145dad84d7d0eb9e # main
++      - uses: metrograph-labs/codeatlas/.github/actions/ratchet@a75ef4792eaf5a72c77850ce64a2bcb621b323d8 # main
 +
    # The summary check of the ruleset of main: each job passed (CI.md of the template, "The check of the
    # ruleset").

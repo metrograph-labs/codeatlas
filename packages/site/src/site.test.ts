@@ -278,7 +278,7 @@ describe("the categories of the labeler", () => {
   it("tells that each figure is provisional before a person checks a label", () => {
     expect(categoryLines(categoryFigures(check(null), given)).note).toContain("no person checked one, so each figure is provisional");
     const settled = categoryLines(categoryFigures(check("parse"), given)).note;
-    expect(settled).toContain("A person settles 1 of them.");
+    expect(settled).toContain("1 functions have a second label. A person gave each of them.");
     expect(settled).not.toContain("provisional");
   });
 });

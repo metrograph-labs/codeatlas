@@ -157,7 +157,7 @@ export interface CategoryLines {
 export function categoryLines(result: CategoryCheckResult): CategoryLines {
   const rows = result.categories.map(({ category, checked, frame, precision, recall, state }): CategoryLine => ({ category, checked: `${checked} of ${frame}`, precision, recall, state }));
   const labels = `${result.checked} functions have a second label.`;
-  const source = result.byPerson === 0 ? "An agent gave each second label and no person checked one, so each figure is provisional." : `A person settles ${result.byPerson} of them.`;
+  const source = result.byPerson === 0 ? "An agent gave each second label and no person checked one, so each figure is provisional." : "A person gave each of them.";
   return {
     note: `${labels} ${source} The share with the right category is ${shareText(result.right)}. The target of the precision is ${result.target}, the line in its bar.`,
     rows: [...rows.filter((row) => row.state !== "no-read"), ...rows.filter((row) => row.state === "no-read")],

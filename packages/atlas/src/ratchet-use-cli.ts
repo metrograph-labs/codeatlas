@@ -1,13 +1,20 @@
 /** The command `ratchet-use` (CA18 of `docs/ROADMAP.md`): the face of the procedure `atlas.ratchetUse` on the command line. */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isSafeName } from "./clone.ts";
 import { notes, printer } from "./print.ts";
 import { ghGraphql, type GraphqlCall } from "./pulls.ts";
 import { ratchetPatch } from "./ratchet-patch.ts";
-import { ratchetUse, ratchetUseMarkdown, type RatchetUseRead } from "./ratchet-use.ts";
+import { ratchetUse, ratchetUseMarkdown, type RatchetUseRead, type WorkflowReplacement } from "./ratchet-use.ts";
 
-const USAGE = "Usage: codeatlas ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>]";
+const USAGE = "Usage: codeatlas ratchet-use [--out use.json] [--markdown use.md] [--require] [--patches <folder> --commit <40 hex digits>] [--replace <owner>/<repository>/<path>=<file>]";
+
+/** This function reads the option `--replace`. It throws when the option is not complete or the file does not read. */
+function replacementOf(value: string | undefined): WorkflowReplacement {
+  const [, place, file] = /^([^=]+)=(.+)$/.exec(value ?? "") ?? [];
+  if (place === undefined || file === undefined) throw new Error("The option --replace has the form <owner>/<repository>/<path>=<file>.");
+  return { place, text: readFileSync(file, "utf8") };
+}
 
 /** The result of the patches: the files, and the cause of each repository with no patch. */
 export interface PatchesWritten {
@@ -43,7 +50,13 @@ export async function ratchetUseCommand(argv: readonly string[], call: GraphqlCa
     notes.line(USAGE);
     return 2;
   }
-  const read = await ratchetUse(undefined, call);
+  let read: RatchetUseRead;
+  try {
+    read = await ratchetUse(undefined, call, argv.includes("--replace") ? replacementOf(option("--replace")) : undefined);
+  } catch (error) {
+    printer.line(`::error::${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
   const { report } = read;
   if (markdown !== undefined) writeFileSync(markdown, ratchetUseMarkdown(report));
   if (out === undefined) printer.json(report);
