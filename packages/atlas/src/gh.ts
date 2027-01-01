@@ -57,8 +57,8 @@ function kindOf(stderr: string, status: number | null): ReadFaultKind {
 }
 
 /**
- * This function reads the fault of an error output of the GitHub CLI. With an HTTP status, only a 5xx is transient, and
- * a rate limit never is. An error output with no status is transient only when it has the words of a network fault.
+ * This function reads the fault of an error output of the GitHub CLI. With an HTTP status, only a 5xx is transient.
+ * A rate limit is not transient. An error output with no status is transient only when it has the words of a network fault.
  */
 export function ghFault(stderr: string): GhFault {
   const match = STATUS.exec(stderr);

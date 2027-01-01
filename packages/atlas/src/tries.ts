@@ -1,7 +1,7 @@
 /**
  * The one way that the atlas tries a program of others again, for a program that is not the GitHub CLI: `gh.ts` has that one.
  * A call tries again after a transient fault, and it fails at once after each other. The count of the tries and the waits
- * are the policy of `@procedures/gh/retry`, so a clone and a read of GitHub wait in the same way.
+ * come from `@procedures/gh/retry`. Thus a clone and a read of GitHub wait in the same way.
  *
  * Each call has one span and each try counts in one metric. With no SDK, the calls of the OpenTelemetry API do nothing.
  */
