@@ -100,6 +100,9 @@ function errorOf(command: string, result: CommandResult, timeoutMs: number): GhE
 /** This function tells if a second try does no harm: for a read, and for the download of an artifact, which `isReadCall` does not know. */
 const isRepeatable = (args: readonly string[]): boolean => isReadCall(args) || (args[0] === "run" && args[1] === "download");
 
+/** This function gives the arguments that name a call in the telemetry. The template of `retryRead` keeps the path of a file, so that path goes out here. */
+const namedArgs = (args: readonly string[]): string[] => args.map((arg) => arg.replace(/^(\/?repos\/[^/]+\/[^/]+\/contents\/).+$/, "$1{path}"));
+
 /**
  * This function starts the GitHub CLI and gives its output. After a 5xx, a time-out or a fault of the network, a read
  * tries again, to `GH_TRIES` tries. It throws a `GhError` after the last try, and at once after each other failure.
@@ -119,7 +122,7 @@ export async function gh(args: readonly string[], options: GhOptions = {}): Prom
     if (error.transient && repeatable && attempt < tries) log(`${error.message}. Try ${attempt} of ${tries} failed, so the call starts again.`);
     throw error;
   };
-  return await retryRead(args, read, {
+  return await retryRead(namedArgs(args), read, {
     policy: { ...RETRY_DEFAULTS, tries },
     repeatable,
     faultOf: (error) => (error instanceof GhError ? { kind: error.kind, text: error.message } : null),

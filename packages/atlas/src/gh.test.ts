@@ -117,7 +117,7 @@ describe("ghFault", () => {
     );
   });
 
-  it("names a call by its words, so that a path or a login is not in a metric", () => {
+  it("names a call by its words, so that a path or a login is not in an error", () => {
     expect(ghCommand(["repo", "list", "owner"])).toBe("gh repo list");
     expect(ghCommand(["api", "repos/o/r"])).toBe("gh api");
     expect(ghCommand(["api", "graphql"])).toBe("gh api");
@@ -135,6 +135,20 @@ describe("the sources of the atlas", () => {
 });
 
 describe("the telemetry of a call", () => {
+  it("has one name for the reads of all files, so that no path, login or commit is in a metric", async () => {
+    const capture = captureTelemetry();
+    capture.register();
+    try {
+      const paths = ["repos/o/r/contents/src/a.ts", "repos/o/r/contents/packages/gh/README.md?ref=main", "/repos/p/q/contents/b.ts"];
+      for (const path of paths) await gh(["api", "-H", "Accept: x", path], scripted([ok("x")]).options);
+      const names = (await capture.metricPoints()).map((point) => point.attributes[RETRY_ATTRIBUTES.call]);
+      expect(new Set(names)).toEqual(new Set(["GET /repos/{owner}/{repo}/contents/{path}"]));
+      expect(new Set((await capture.spans()).map((span) => span.name))).toEqual(new Set(names));
+    } finally {
+      await capture.shutdown();
+    }
+  });
+
   it("has one span with the count of its tries, and a metric point for each outcome", async () => {
     const capture = captureTelemetry();
     capture.register();
