@@ -11,6 +11,8 @@ import { API_KINDS, apiDeclarations, apiKinds, ghFiles, type ApiDeclaration, typ
 import { homeOf } from "./atlas.ts";
 import { homeCandidates, type HomeCandidate } from "./candidates.ts";
 import { categoryCheck, categorySample, CategoryCheckSchema, CHECK_PLAN, CHECK_TARGET, GivenLabelSchema, type CategoryCheckResult } from "./category-check.ts";
+import type { CoverageCause } from "./coverage.ts";
+import { coverageGate, type CoverageGateReport } from "./coverage-gate.ts";
 import { CLONE_LEVELS, copiesOf, importersOf, type CloneLevel, type FunctionPlace, type ImportPlace } from "./queries.ts";
 import { nearClones, nearCopiesOf, NEAR_MIN_LIKENESS, type NearCopy, type NearGroupPair } from "./near.ts";
 import type { CatalogQuery } from "./query.ts";
@@ -361,6 +363,15 @@ const CategoryCheckOutput: z.ZodType<CategoryCheckResult> = z.object({
   open: z.number().describe("The items with no second label"),
   right: CheckShareOutput.describe("The share of the functions with the right category, with the weight of each category"),
   categories: z.array(z.object({ category: z.string(), frame: z.number(), checked: z.number(), right: z.number(), precision: CheckShareOutput, recall: CheckShareOutput, state: z.enum(["pass", "fail", "open", "no-read"]) })),
+});
+
+const COVERAGE_CAUSES = ["no-code", "no-tests", "no-coverage-v8", "summary-only", "no-shared-ci", "old-ci", "no-artifact"] as const satisfies readonly CoverageCause[];
+
+const CoverageGateOutput: z.ZodType<CoverageGateReport> = z.object({
+  pass: z.boolean().describe("True when no repository misses its report, and the catalog has one report or more"),
+  reported: z.number().describe("The number of the repositories with a function report"),
+  missing: z.array(z.object({ repo: z.string(), cause: z.enum(COVERAGE_CAUSES), ref: z.string().exactOptional().describe("The pin of the old shared CI") })).describe("The repositories with tests and no function report"),
+  unread: z.array(z.object({ repo: z.string(), cause: z.string() })).describe("The repositories with no report after a failed read"),
 });
 
 const FanOutInput = z.object({
@@ -785,6 +796,13 @@ export function atlasTools(q: CatalogQuery, options: AtlasToolsOptions = {}): Pa
       .output(GatesOutput)
       .meta(meta("Give the repositories that run each gate of the atlas in their CI, and the repositories with a package and no gate"))
       .handler(async () => gateUse(q))
+      .build(),
+    createProcedure()
+      .path(["atlas", "coverageGate"])
+      .input(z.object({}))
+      .output(CoverageGateOutput)
+      .meta(meta("Tell if each repository with tests has a function report of its coverage, and give the repositories with none"))
+      .handler(async () => coverageGate(q))
       .build(),
     createProcedure()
       .path(["atlas", "tenets"])

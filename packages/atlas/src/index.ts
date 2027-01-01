@@ -75,6 +75,8 @@ export { agreementOf, OTHER_LIMIT } from "./agreement.ts";
 export type { AgreementFile, ConfusionCell, DraftLabel, OtherCheck, TaskAgreement } from "./agreement.ts";
 export { verdictOf } from "./verdict.ts";
 export type { PersonAnswer, TaskVerdict, TruthLabel, VerdictFile } from "./verdict.ts";
+export { COVERAGE_GATE_METRIC, coverageGate } from "./coverage-gate.ts";
+export type { CoverageGateReport, CoverageUnread } from "./coverage-gate.ts";
 export { categoryCheck, categoryCheckMarkdown, CategoryCheckSchema, categoryFigures, categorySample, CHECK_DURATION_METRIC, CHECK_ITEMS_METRIC, CHECK_MIN_ITEMS, CHECK_PLAN, CHECK_TARGET, CHECK_VERSION, drawCheck, GivenLabelSchema, recallOf } from "./category-check.ts";
 export type { CategoryCheck, CategoryCheckResult, CategoryFigure, CheckItem, CheckShare, CheckState, GivenLabel } from "./category-check.ts";
 export { spanOf } from "./span.ts";

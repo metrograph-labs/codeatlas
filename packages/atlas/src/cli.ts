@@ -16,6 +16,7 @@
  * - `codeatlas previous-trend (--owner <owners> | --owners) --repo <name> --out <trend.json> [--workflow pages.yml]`
  * - `codeatlas drift --db <catalog.sqlite> [--out drift.json] [--markdown drift.md] [--gate]`
  * - `codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]`
+ * - `codeatlas coverage --db <catalog.sqlite> --gate`
  * - `codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]`
  * - `codeatlas outside-use [--out outside-use.json] [--markdown outside-use.md] [--repos-dir <folder>] [<name>=<path> ...]`
  * - `codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]`
@@ -53,6 +54,7 @@
  *
  * The command queries writes the answers of the query set of a catalog as JSON, for the site.
  * The command coverage reads the coverage artifacts of the CI of each repository into the catalog, and writes the report.
+ * With --gate it reads only the catalog, and it fails when a repository with tests has no function report.
  * The command api-kinds counts the public API of each home package by kind, with the share that a procedure reaches.
  * The command outside-use counts the outside services that the code calls and the programs that it starts, with the share
  * that a procedure reaches. The list of repositories must have the checkout of the procedures.
@@ -107,6 +109,7 @@ import { corpusSizeMarkdown, readCorpusSize, type CorpusSize } from "./size.ts";
 import { DEFAULT_IO, FIRST_DEPLOY_EXIT, previousTrend } from "./previous-trend.ts";
 import { changedRepos, DELAY_DAYS, delayStats, freshMarkdown, FRESHNESS_HOURS, indexedHeads, remoteHeads, staleRepos, type FreshReport } from "./fresh.ts";
 import { coverageGaps, coverageGapsMarkdown, coverageMarkdown, coverageOfRepo, coverageReport, ghArtifacts } from "./coverage.ts";
+import { coverageGateCommand } from "./coverage-gate.ts";
 import { buildCorpus, corpusMarkdown, corpusOfRepo } from "./corpus.ts";
 import { atlasMarkdown } from "./report.ts";
 import { mcpCommand, toolCommand } from "./tools-cli.ts";
@@ -189,6 +192,7 @@ const USAGE = `Usage:
   codeatlas formulas --db <catalog.sqlite> --finds <finds.jsonl> [--verdicts <verdicts.jsonl>] [--out formulas.json] [--markdown formulas.md] [--leads leads.md] [--top 30]
   codeatlas fan-out --db <catalog.sqlite> --prompt <version> --model <id> --budget <tokens> [--judged <a.jsonl,b.jsonl>] [--out plan.json] [--markdown plan.md]
   codeatlas coverage --db <catalog.sqlite> (--owner <owners> | --owners) --dir <folder> [--out coverage.json] [--markdown coverage.md]
+  codeatlas coverage --db <catalog.sqlite> --gate
   codeatlas api-kinds [--out api-kinds.json] [--markdown api-kinds.md]
   codeatlas outside-use [--out outside-use.json] [--markdown outside-use.md] [--repos-dir <folder>] [<name>=<path> ...]
   codeatlas size (--owner <owners> | --owners) [--out size.json] [--markdown size.md]
@@ -958,10 +962,12 @@ async function breaks(argv: readonly string[]): Promise<number> {
 /**
  * This function reads the coverage artifacts of each current snapshot of the catalog `--db` into the catalog. The
  * artifacts of a repository come from its owner. A repository whose artifacts do not download gets a warning, not a failure.
+ * With `--gate`, it reads no artifact: it gives the answer of the gate from the catalog.
  */
 async function coverage(argv: readonly string[]): Promise<number> {
   const option = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const db = option("--db");
+  if (argv.includes("--gate") && db !== undefined) return await coverageGateCommand(db);
   const owners = ownersOrExit(argv);
   if (typeof owners === "number") return owners;
   const dir = option("--dir");

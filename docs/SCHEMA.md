@@ -282,6 +282,8 @@ The command `codeatlas coverage` reads the coverage of the tests from the CI art
 - An artifact of another format, for example a list of floors, gets a run with no files.
 - The catalog job adds the report to the summary: the repositories with coverage, the lines, the functions, and the exported functions with no hit.
 
+The command `codeatlas coverage --gate` reads only the catalog. It fails when a repository with tests has no function report. A failed read gives a warning, not a fail. The tool `atlas.coverageGate` gives the same answer.
+
 The report also gives the cause of each repository with no function report. The catalog facts decide the cause, in this order:
 
 | Cause | The fact |

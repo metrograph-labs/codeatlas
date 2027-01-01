@@ -225,6 +225,7 @@ An agent can ask the catalog in place of reading the code again. The tools chang
 | `atlas.ratchetHistory` | The replay of the ratchet on the last changes of local checkouts, with the share of each rule and each limit. |
 | `atlas.ratchetUse` | The repositories that cannot merge past the ratchet, from their rulesets and workflows. It reads GitHub, not the catalog. |
 | `atlas.gates` | The repositories that run the ratchet or the findings in their CI, and the repositories with a package and no gate. |
+| `atlas.coverageGate` | The repositories with tests and no function report of their coverage. |
 | `atlas.tenets` | The tenet checks: the units that pass and the units that apply, of each repository. |
 | `atlas.rescan` | A new scan of one repository of the catalog from a local clone. Only new blobs are parsed. |
 
