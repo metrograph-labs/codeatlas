@@ -39,6 +39,8 @@ describe("startsOnPull", () => {
     expect(startsOnPull("gate", { pull: skipped, gate: { if: PULL, needs: "pull" } })).toBe(false);
     expect(startsOnPull("gate", { pull: skipped, plan: { needs: ["pull"] }, gate: { needs: ["plan"] } })).toBe(false);
     expect(startsOnPull("gate", { gate: { needs: ["absent"] } })).toBe(false);
+    // The job between the two starts, but GitHub reads the whole chain
+    expect(startsOnPull("gate", { pull: skipped, plan: { if: "!cancelled()", needs: "pull" }, gate: { if: PULL, needs: "plan" } })).toBe(false);
   });
 
   it("is true when each needed job starts, or when a status function replaces the rule of the needed jobs", () => {

@@ -73,6 +73,7 @@ describe("ratchetUserOf", () => {
     ["the check is not required", ci(), { required: ["Security OK"] }],
     ["the summary does not need the job", ci({ needs: "[ci]" }), {}],
     ["GitHub skips the summary after a fail, and a skipped check passes", ci({ summary: "" }), {}],
+    ["a condition can skip the summary", ci({ summary: "    if: ${{ !cancelled() && needs.ci.outputs.code == 'true' }}\n" }), {}],
     ["the summary does not read the results", ci({ read: "none" }).replace("needs: none", "text: none"), {}],
   ])("gives enforced when %s", (_name, text, more) => {
     expect(stateOf(text, more)).toBe("enforced");

@@ -2,6 +2,9 @@
  * The conditions of the jobs and the steps of a workflow on a pull request (CA18 of `docs/ROADMAP.md`). GitHub gives the
  * state "skipped" to a job that its condition stops, and a skipped job passes a check of the ruleset. Thus a gate holds a
  * pull request only when its job starts on each pull request.
+ *
+ * The rule `mutation-plan` of `@mark1russell7/conventions` has a walk like this one, but the package does not export it.
+ * When it does, this module takes that walk.
  */
 import { evaluateExpression } from "@mark1russell7/conventions";
 
@@ -31,10 +34,18 @@ export function holdsOnPull(condition: unknown): boolean {
 
 /**
  * This function tells if the job `id` starts on each pull request. With no status function in its condition, GitHub skips
- * the job when it skips a needed job. Each needed job must start too then.
+ * the job when it skips one job of its chain of needs. A job with a status function between the two does not stop that.
  */
 export function startsOnPull(id: string, jobs: Readonly<Record<string, ConditionalJob>>): boolean {
   const job = jobs[id];
   if (job === undefined || !holdsOnPull(job.if)) return false;
-  return STATUS_FUNCTION.test(String(job.if ?? "")) || needsOf(job).every((need) => startsOnPull(need, jobs));
+  return STATUS_FUNCTION.test(String(job.if ?? "")) || chainOf(id, jobs).every((need) => startsOnPull(need, jobs));
+}
+
+/** This function gives each job that the job `id` needs, also through another job. */
+function chainOf(id: string, jobs: Readonly<Record<string, ConditionalJob>>): readonly string[] {
+  const chain = new Set(needsOf(jobs[id] ?? {}));
+  // A set gives the members that come in the loop too
+  for (const need of chain) for (const next of needsOf(jobs[need] ?? {})) chain.add(next);
+  return [...chain];
 }

@@ -2,7 +2,7 @@
 
 ## The short way: one patch for the shared CI
 
-The file `notes/ratchet/workflow.patch` of `mark1russell7/template` adds one job to `reusable-ci.yml` of that repository. It replaces the earlier patch `shared-ci.patch` of this folder. Each repository that calls the shared CI then runs the ratchet in its check `CI OK`. Use it in place of the patches of these repositories.
+The file [`notes/ratchet/workflow.patch`](https://github.com/mark1russell7/template/blob/c39190558568e998a39f3c38c80bad4f1e1cf086/notes/ratchet/workflow.patch) of `mark1russell7/template` adds one job to `reusable-ci.yml` of that repository. It replaces the earlier patch `shared-ci.patch` of this folder. Each repository that calls the shared CI then runs the ratchet in its check `CI OK`. Use it in place of the patches of these repositories.
 
 On 2027-01-01, the command `ratchet-use` read all public repositories. It then did the same read with the patched file in place of each pin of the shared CI:
 

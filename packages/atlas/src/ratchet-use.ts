@@ -178,9 +178,9 @@ function runOf(id: string, jobs: Readonly<Record<string, Job>>, facts: RepoGates
   return fails && !passesOnFail(job["continue-on-error"]) && startsOnPull(id, jobs) ? "fails" : "shows";
 }
 
-/** This function tells if a summary job fails with a job that it needs. It runs after a fail, and a step of it reads the results. */
+/** This function tells if a summary job fails with a job that it needs. It runs on each pull request, also after a fail, and a step of it reads the results. */
 function summarizes(job: Job): boolean {
-  return AFTER_FAIL.test(String(job.if ?? "")) && (job.steps ?? []).some((step) => /\bneeds\b/.test(JSON.stringify([step.run, step.with, step.env])) && !passesOnFail(step["continue-on-error"]));
+  return AFTER_FAIL.test(String(job.if ?? "")) && holdsOnPull(job.if) && (job.steps ?? []).some((step) => /\bneeds\b/.test(JSON.stringify([step.run, step.with, step.env])) && !passesOnFail(step["continue-on-error"]));
 }
 
 /** This function tells if a job has the check name `check`. The name can be an expression that gives the check for a ready pull request. */
