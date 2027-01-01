@@ -197,7 +197,7 @@ A ratchet that no check of the ruleset needs stops no change. The command `ratch
 | `shown` | The ratchet runs, but it cannot fail its job |
 | `none` | No job runs the ratchet |
 
-On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`. With `--require`, the exit code is 1 when a repository with a package does not run the ratchet in such a check. The field `ungated` names each repository with a package and no check of a ruleset, so a lost ruleset also gives 1.
+On 2026-12-28, 66 of 67 repositories held a gated package, and 1 of them had the ratchet in such a check. With `--patches`, the command writes a patch of the workflow for each of the others. The patches of that day are in `notes/ratchet`. A ratchet in a shared workflow counts for each repository that calls it: the command reads that workflow at the commit of the call. Thus one change of the shared CI can do the work of most patches (`notes/ratchet/shared-ci.patch`). With `--require`, the exit code is 1 when a repository with a package does not run the ratchet in such a check. The field `ungated` names each repository with a package and no check of a ruleset, so a lost ruleset also gives 1.
 
 ## Tools for agents
 
