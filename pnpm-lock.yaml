@@ -198,8 +198,8 @@ importers:
         specifier: ^0.74.20
         version: 0.74.20(f09c0f52f4cbb3302479870fcd1db343)
       '@mark1russell7/cue':
-        specifier: ^9.0.0
-        version: 9.0.0
+        specifier: ^10.0.0
+        version: 10.0.0
       '@mark1russell7/ste-lint':
         specifier: ^0.14.0
         version: 0.14.0
@@ -261,8 +261,8 @@ importers:
         specifier: ^0.8.0
         version: 0.8.3(@opentelemetry/api@1.10.0)
       '@mark1russell7/text':
-        specifier: ^0.2.0
-        version: 0.2.1
+        specifier: ^0.3.0
+        version: 0.3.0
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0
@@ -295,8 +295,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@mark1russell7/cue':
-        specifier: ^9.0.0
-        version: 9.0.0
+        specifier: ^10.0.0
+        version: 10.0.0
       '@mark1russell7/rigor-testkit':
         specifier: ^0.3.14
         version: 0.3.14(@opentelemetry/api@1.10.0)(@opentelemetry/context-async-hooks@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(fast-check@5.0.1)(vitest@5.1.2)
@@ -331,8 +331,8 @@ importers:
   packages/code-shape:
     devDependencies:
       '@mark1russell7/cue':
-        specifier: ^9.0.0
-        version: 9.0.0
+        specifier: ^10.0.0
+        version: 10.0.0
       '@mark1russell7/rigor-generators':
         specifier: ^0.1.6
         version: 0.1.19
@@ -389,8 +389,8 @@ importers:
         version: 8.77.0(eslint@10.17.0(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
     devDependencies:
       '@mark1russell7/cue':
-        specifier: ^9.0.0
-        version: 9.0.0
+        specifier: ^10.0.0
+        version: 10.0.0
       '@mark1russell7/rigor-testkit':
         specifier: ^0.3.14
         version: 0.3.14(@opentelemetry/api@1.10.0)(@opentelemetry/context-async-hooks@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(fast-check@5.0.1)(vitest@5.1.2)
@@ -422,15 +422,15 @@ importers:
         specifier: ^0.14.2
         version: 0.14.2
       '@mark1russell7/text':
-        specifier: ^0.2.0
-        version: 0.2.1
+        specifier: ^0.3.0
+        version: 0.3.0
       '@swc/core':
         specifier: ^1.15.0
         version: 1.16.32
     devDependencies:
       '@mark1russell7/cue':
-        specifier: ^9.0.0
-        version: 9.0.0
+        specifier: ^10.0.0
+        version: 10.0.0
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.12
@@ -904,8 +904,8 @@ packages:
       zod:
         optional: true
 
-  '@mark1russell7/cue@9.0.0':
-    resolution: {integrity: sha512-9Bqys10J2t6fTEfjmcry8jdlQXQJfDTjLA1MqferLTo/4m7gb/od9GV05cIezusZ8jNBapo7BE3eEVZx0Mp/iA==}
+  '@mark1russell7/cue@10.0.0':
+    resolution: {integrity: sha512-MeCDMvSy0OHz2+bhZGCXkAt4vN6RvnT+sC27fPT720JSEksF5nYl9GaU1bERF0TIz5qBbqPXLbRZ6GSHWdPdHA==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -1297,8 +1297,8 @@ packages:
     resolution: {integrity: sha512-IwKQHx9U+k5AbEzZ8q4CxImQCuYXSFhvzMOSgy5UGYrZRIBO9RES7SYrXDrKqQFtMl5qD2QbibffevUPsrUW+A==}
     engines: {node: '>=22.12'}
 
-  '@mark1russell7/text@0.2.1':
-    resolution: {integrity: sha512-ct6MZyZMu8jAWH3JRGx63sjQpZUOKxOOSA89kZKAuyslBkJfV1/PUQ9GwoLfd578hJTAVNXuIMpdli1kuIdGkg==}
+  '@mark1russell7/text@0.3.0':
+    resolution: {integrity: sha512-2OHF4nxqeMi5g7t0b32HiIdpwrJcmxlXaLybXMbwLFf+8Ll56UA4Zq/jWl8qWZsL56Oade/VaPPdGuDyQQ7e8A==}
     engines: {node: '>=22.12'}
 
   '@modelcontextprotocol/sdk@1.32.3':
@@ -3795,9 +3795,9 @@ snapshots:
       - pg
       - ws
 
-  '@mark1russell7/cue@9.0.0':
+  '@mark1russell7/cue@10.0.0':
     dependencies:
-      '@mark1russell7/text': 0.2.1
+      '@mark1russell7/text': 0.3.0
 
   '@mark1russell7/files@0.0.13': {}
 
@@ -3981,7 +3981,7 @@ snapshots:
 
   '@mark1russell7/text@0.0.6': {}
 
-  '@mark1russell7/text@0.2.1': {}
+  '@mark1russell7/text@0.3.0': {}
 
   '@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.5.0)(supports-color@7.2.0)(zod@4.6.7)':
     dependencies:
